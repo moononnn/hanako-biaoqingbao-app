@@ -26,7 +26,7 @@ import { getAgentDialectBias } from '../lib/dialect-bridge.js';
 import { fitDecision } from '../lib/smart-fit.js';
 import { imageSizeFromBuffer } from '../lib/image-size.js';
 import { safeStickerPath } from '../lib/ball-core.js';
-import { isWithinSameTurn, markStickerSent, toTurnKey } from '../lib/same-turn.js';
+import { isWithinSameTurn, markStickerSent } from '../lib/same-turn.js';
 import { resolveTurnKey } from '../lib/turn-anchor.js';
 import { recordRecentMatch } from '../lib/recent-match.js';
 import { readContextFits, readContextMisfits } from '../lib/context-feedback.js';
@@ -783,11 +783,11 @@ export async function execute(input, ctx) {
   // 让模型当成「已经够了」收手，而不是当成报错去重试。
   const turnRef = ctx?.sessionId || ctx?.sessionRef?.id || ctx?.sessionPath || agentId;
   // v0.1.2 - 回合锚点：拿得到「触发本回合的用户消息文本」就用它判同一轮。
-  // v0.8.1 - App 环境实测拿不到 messageText（工具上下文里没这一项），于是只剩 60 秒兜底窗，
-  //   同一轮里隔 91 秒、292 秒各多冒一张（2026-11-30 那条会话）。改成读会话文件尾部、
-  //   取最后一条用户消息的 entry id 当锚点：这一轮跑多久都不变，用户真发新消息才变。
+  // v0.8.1 - App 环境里模型发起的调用拿不到 messageText（宿主恒给 null），于是只剩 60 秒兜底窗，
+  //   同一轮里隔 91 秒、292 秒各多冒一张（2026-11-30 那条会话）。
+  //   现在锚点由 agent/pre-step 钩子每步登记（最后一条用户消息的文本），这里按 sessionId 取。
   const turn = resolveTurnKey(ctx);
-  const turnKey = turn.source === 'messageText' ? toTurnKey(ctx?.messageText) || turn.key : turn.key;
+  const turnKey = turn.key;
   lap(`turnkey ${turn.source}`);
   if (isWithinSameTurn(agentId, turnRef, { turnKey })) {
     ctx?.log?.info?.('[biaoqingbao] express 拒绝：这一轮已经发过表情包，不再发第二张');

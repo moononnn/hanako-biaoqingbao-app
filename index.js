@@ -223,10 +223,14 @@ export default defineApp(async (sdk) => {
     const { observeBeforeStep } = await import("./lib/observer.js");
     const { noteInputButtonSession } = await import("./lib/input-button.js");
     const { resolveExpressToolName, getExpressToolNameDiag, pickExpressToolNameFromMessages } = await import("./lib/tool-name.js");
+    const { rememberTurn } = await import("./lib/turn-anchor.js");
     sdk.hooks.onDecision("agent/pre-step", async (payload) => {
       try {
         const messages = payload?.messages;
         const count = Array.isArray(messages) ? messages.length : -1;
+        // 一轮只发一张的护栏靠这里：模型发起的工具调用拿不到 messageText（宿主恒给 null），
+        // 所以每步都把「最后一条用户消息」的锚点登记下来，express 再按 sessionId 取。
+        rememberTurn(payload?.session?.sessionId, messages);
         // 工具名优先从宿主写给模型的工具清单里拿（零额外请求），拿不到再问会话名单。
         const toolName = pickExpressToolNameFromMessages(messages)
           || await resolveExpressToolName(sdk, payload?.session?.sessionId);

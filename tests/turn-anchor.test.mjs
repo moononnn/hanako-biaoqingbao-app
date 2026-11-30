@@ -1,12 +1,12 @@
-// v0.8.1 回合锚点回归：App 环境拿不到 messageText 时，靠会话文件里的最后一条用户消息失守。
+// v0.8.1 回合锚点回归：App 环境拿不到 messageText 时，同一轮会连着发两张。
 //
 // 现场（2026-11-30 会话 01a22ba1）：同一轮里 stk_522 → 91 秒后 stk_348，下一轮 stk_488 → 292 秒后 stk_400。
 // 两次都超过 same-turn 的 60 秒兜底窗，护栏完全没响。
+//
+// 锚点现在来自 agent/pre-step 钩子（每步都能拿到 messages），这里只测登记与取回，不碰宿主。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 const load = async (rel) => {
   const src = readFileSync(new URL(rel, import.meta.url), 'utf-8');
@@ -15,85 +15,88 @@ const load = async (rel) => {
 
 const anchor = await load('../lib/turn-anchor.js');
 const sameTurn = await load('../lib/same-turn.js');
-const { lastUserTurnKey, resolveTurnKey, TURN_ANCHOR_PREFIX } = anchor;
+const {
+  rememberTurn, turnKeyOf, resolveTurnKey, resetTurns,
+  sessionIdFromPath, toTurnKey, TURN_TTL_MS,
+} = anchor;
 const { isWithinSameTurn, markStickerSent, resetSameTurnWindow } = sameTurn;
 
-const dir = mkdtempSync(join(tmpdir(), 'bqb-turn-anchor-'));
-test.after(() => rmSync(dir, { recursive: true, force: true }));
+const SID = '01a22ba1-06e0-7546-a13d-2b8e26d80796';
+const PATH = 'C:\\hana\\agents\\hanako\\sessions\\2026-11-30T08-45-03-075Z_01a22ba1-06e0-7546-a13d-2b8e26d80796.jsonl';
 
-const entry = (id, role, text) => JSON.stringify({
-  type: 'message',
-  id,
-  timestamp: '2026-11-30T12:37:47.000Z',
-  message: { role, content: [{ type: 'text', text }] },
+const user = (text) => ({ role: 'user', content: [{ type: 'text', text }] });
+const assistant = (text) => ({ role: 'assistant', content: [{ type: 'text', text }] });
+const toolResult = (text) => ({ role: 'toolResult', content: [{ type: 'text', text }] });
+
+test.beforeEach(() => { resetTurns(); resetSameTurnWindow(); });
+
+test('会话路径能认出 sessionId，认不出就给 null', () => {
+  assert.equal(sessionIdFromPath(PATH), SID);
+  assert.equal(sessionIdFromPath('C:\\x\\nomatch.jsonl'), null);
+  assert.equal(sessionIdFromPath('C:\\x\\a.txt'), null);
+  assert.equal(sessionIdFromPath(null), null);
 });
 
-const writeSession = (name, lines) => {
-  const p = join(dir, name);
-  writeFileSync(p, lines.join('\n') + '\n', 'utf-8');
-  return p;
-};
-
-test('取到最后一条用户消息的 id，助手与工具结果不参与', () => {
-  const p = writeSession('a.jsonl', [
-    entry('u1', 'user', '聊了几句，你看看效果？'),
-    entry('a1', 'assistant', '好'),
-    entry('t1', 'toolResult', '{"ok":true}'),
-    entry('u2', 'user', '但是感觉语调还是冷冷的。。。'),
-    entry('a2', 'assistant', '我认'),
-  ]);
-  assert.equal(lastUserTurnKey(p), TURN_ANCHOR_PREFIX + 'u2');
+test('登记的是最后一条用户消息，助手与工具结果不参与', () => {
+  assert.equal(rememberTurn(SID, [
+    user('聊了几句，你看看效果？'),
+    assistant('好'),
+    toolResult('{"ok":true}'),
+    user('但是感觉语调还是冷冷的。。。'),
+    assistant('我认'),
+  ]), '但是感觉语调还是冷冷的。。。');
+  assert.equal(turnKeyOf(SID), '但是感觉语调还是冷冷的。。。');
 });
 
-test('尾部块从半行开始也能找到（截断行跳过，不整体失败）', () => {
-  const p = writeSession('b.jsonl', [
-    entry('u1', 'user', '前一回合'),
-    '{"type":"message","id":"cut',
-    entry('u2', 'user', '这一回合'),
-  ]);
-  assert.equal(lastUserTurnKey(p), TURN_ANCHOR_PREFIX + 'u2');
+test('内容为字符串或数组都能取出文本，空白归一', () => {
+  assert.equal(rememberTurn(SID, [{ role: 'user', content: '  带  空白  ' }]), '带 空白');
+  assert.equal(toTurnKey('   '), null);
+  assert.equal(rememberTurn('s2', [{ role: 'user', content: ['纯文本'] }]), '纯文本');
 });
 
-test('没有用户消息、文件不存在、会话路径为空都返回 null', () => {
-  const p = writeSession('c.jsonl', [entry('a1', 'assistant', '只有助手说话')]);
-  assert.equal(lastUserTurnKey(p), null);
-  assert.equal(lastUserTurnKey(join(dir, 'nope.jsonl')), null);
-  assert.equal(lastUserTurnKey(''), null);
-  assert.equal(lastUserTurnKey(null), null);
+test('过期锚点自动作废，不拿半小时前的消息挡住现在这一轮', () => {
+  const t0 = 1_000_000;
+  rememberTurn(SID, [user('上一轮')], { now: t0 });
+  assert.equal(turnKeyOf(SID, { now: t0 + TURN_TTL_MS - 1 }), '上一轮');
+  assert.equal(turnKeyOf(SID, { now: t0 + TURN_TTL_MS + 1 }), null);
 });
 
-test('宿主给了 messageText 就用它，没给才读文件', () => {
-  const p = writeSession('d.jsonl', [entry('u9', 'user', '文件里的回合')]);
-  const fromText = resolveTurnKey({ messageText: '  带  空白  ', sessionPath: p });
+test('resolveTurnKey：宿主给 messageText 就用，否则按 sessionId 取登记值', () => {
+  rememberTurn(SID, [user('文件里的回合')]);
+  const fromText = resolveTurnKey({ messageText: ' 按钮通道给的 ', sessionPath: PATH });
   assert.equal(fromText.source, 'messageText');
-  assert.equal(fromText.key, '带 空白');
-  const fromFile = resolveTurnKey({ messageText: null, sessionPath: p });
-  assert.equal(fromFile.source, 'session');
-  assert.equal(fromFile.key, TURN_ANCHOR_PREFIX + 'u9');
-  const none = resolveTurnKey({});
+  assert.equal(fromText.key, '按钮通道给的');
+
+  const fromPre = resolveTurnKey({ messageText: null, sessionPath: PATH });
+  assert.equal(fromPre.source, 'pre-step');
+  assert.equal(fromPre.key, '文件里的回合');
+
+  const none = resolveTurnKey({ messageText: null, sessionPath: 'C:\\x\\a.jsonl' });
   assert.equal(none.source, 'none');
   assert.equal(none.key, null);
 });
 
-test('回归：同一轮隔 300 秒再调，文件锚点照样挡住第二张', () => {
-  resetSameTurnWindow();
-  const p = writeSession('e.jsonl', [
-    entry('u1', 'user', '聊了几句，你看看效果？'),
-    entry('u2', 'user', '但是感觉语调还是冷冷的。。。'),
-  ]);
+test('回归：同一轮里多了十几条工具消息、隔 300 秒再调，第二张仍然被挡', () => {
   const t0 = 1_000_000;
-  const first = resolveTurnKey({ sessionPath: p });
-  markStickerSent('hanako', p, { turnKey: first.key, now: t0 });
+  rememberTurn(SID, [user('聊了几句，你看看效果？')]);
+  const first = resolveTurnKey({ sessionPath: PATH });
+  markStickerSent('hanako', SID, { turnKey: first.key, now: t0 });
 
-  // 会话文件在这一轮里没有新用户消息，尾部锚点不变，隔多久都算同一轮
-  assert.equal(isWithinSameTurn('hanako', p, { turnKey: resolveTurnKey({ sessionPath: p }).key, now: t0 + 91_000 }), true);
-  assert.equal(isWithinSameTurn('hanako', p, { turnKey: resolveTurnKey({ sessionPath: p }).key, now: t0 + 292_000 }), true);
+  // 这一轮里模型跑了一串工具，pre-step 每步都重登记，但用户消息没变
+  let messages = [user('聊了几句，你看看效果？')];
+  for (let i = 0; i < 12; i++) {
+    messages = [...messages, assistant(`第 ${i} 步`), toolResult(`第 ${i} 步结果`)];
+    rememberTurn(SID, messages);
+  }
+  assert.equal(isWithinSameTurn('hanako', SID, { turnKey: resolveTurnKey({ sessionPath: PATH }).key, now: t0 + 91_000 }), true);
+  assert.equal(isWithinSameTurn('hanako', SID, { turnKey: resolveTurnKey({ sessionPath: PATH }).key, now: t0 + 292_000 }), true);
+});
 
-  // 她真发了新消息：新回合，放行
-  writeSession('e.jsonl', [
-    entry('u1', 'user', '聊了几句，你看看效果？'),
-    entry('u2', 'user', '但是感觉语调还是冷冷的。。。'),
-    entry('u3', 'user', '你再看看效果？'),
-  ]);
-  assert.equal(isWithinSameTurn('hanako', p, { turnKey: resolveTurnKey({ sessionPath: p }).key, now: t0 + 300_000 }), false);
+test('她真发了新消息：锚点变了，新回合放行第二张', () => {
+  const t0 = 1_000_000;
+  rememberTurn(SID, [user('聊了几句，你看看效果？')]);
+  markStickerSent('hanako', SID, { turnKey: resolveTurnKey({ sessionPath: PATH }).key, now: t0 });
+
+  rememberTurn(SID, [user('聊了几句，你看看效果？'), assistant('好'), user('你再看看效果？')]);
+  assert.equal(isWithinSameTurn('hanako', SID, { turnKey: resolveTurnKey({ sessionPath: PATH }).key, now: t0 + 300_000 }), false);
 });
