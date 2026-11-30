@@ -470,6 +470,41 @@ test('feedback buttons post the tapped kind for this card record', async () => {
   assert.equal(state.elements['fb-toast'].textContent, '已记下：这次很应景');
 });
 
+test('点了先亮：不等回包就把按钮点亮，回包到了再对账', async () => {
+  // v0.8.1：宿主转发慢的时候（更新后常见），点下去半天没反应最难受。
+  // 按钮先按本地状态机亮起来，回包说成功就认，说失败就退回去并把原因说清楚。
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, (route) => {
+    if (route.startsWith('/api/message-card/feedback')) {
+      return { ok: true, json: async () => { await delayed; return { ok: true, feedback: 'positive', feedbackKind: 'context', message: '已记下：这次很应景' }; } };
+    }
+    return response(idA);
+  });
+  await settle();
+  state.elements['fb-fit'].events.click();
+  assert.equal(state.elements['fb-fit'].textContent, '已应景', '回包没到之前按钮就该先亮');
+  release();
+  await settle();
+  assert.equal(state.elements['fb-fit'].textContent, '已应景');
+  assert.equal(state.elements['fb-toast'].textContent, '已记下：这次很应景');
+});
+
+test('回包说失败：按钮退回原样并把原因说出来', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, (route) => {
+    if (route.startsWith('/api/message-card/feedback')) {
+      return { ok: false, json: async () => ({ ok: false, error: '表情包不存在: stk-one' }) };
+    }
+    return response(idA);
+  });
+  await settle();
+  state.elements['fb-neg'].events.click();
+  assert.equal(state.elements['fb-neg'].textContent, '已反馈', '先亮');
+  await settle();
+  assert.equal(state.elements['fb-neg'].textContent, '不喜欢', '没记上就要退回原样');
+  assert.match(state.elements['fb-toast'].textContent, /记不下|没记上/);
+});
+
 test('card width follows the content, not the size mode cap', async () => {
   // v0.5.4（issue #2）：宿主对卡槽宽度只增不减，首帧报多窄就多窄，所以宽度按内容需求走：
   // max(图片要的宽, 三键行要的宽)，档位只当上限。三键还在时它才是需求的大头。

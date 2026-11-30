@@ -482,6 +482,21 @@ export function mountMessageCard({ showCaption = false } = {}) {
     return '没记上：' + (text || '出错了');
   }
 
+  // 本地先算一遍「点完该是什么态」，和服务端 nextCardFeedbackState 同一套规则。
+  // 用途只有一个：点了先亮，别等回包。宿主转发慢的时候（更新后常见），
+  // 用户要的是「我点了，它有反应」，不是「服务器说好了才算」。
+  function optimisticFeedbackState(prevFeedback, prevKind, tapped) {
+    if (tapped === 'misfit') return { feedback: prevFeedback === 'misfit' ? null : 'misfit', kind: null };
+    if (tapped === 'negative') return { feedback: prevFeedback === 'negative' ? null : 'negative', kind: null };
+    const kind = prevKind === 'context' || prevKind === 'both' ? prevKind : 'image';
+    let next;
+    if (prevFeedback !== 'positive') next = tapped;
+    else if (kind === tapped) next = null;
+    else if (kind === 'both') next = tapped === 'image' ? 'context' : 'image';
+    else next = 'both';
+    return { feedback: next === null ? null : 'positive', kind: next };
+  }
+
   function reflectFeedback() {
     const like = feedback === 'positive' && (feedbackKind === 'image' || feedbackKind === 'both');
     const fit = feedback === 'positive' && (feedbackKind === 'context' || feedbackKind === 'both');
@@ -520,6 +535,12 @@ export function mountMessageCard({ showCaption = false } = {}) {
     if (pending) { queuedTap = tapped; return; }
     pending = true;
     const previous = { feedback, feedbackKind };
+    // 先按本地状态机点亮按钮，等回包再对账。回包说成功就用它的最终状态，
+    // 回包说失败就退回原样并把原因说清楚——亮一下不等于记账成功。
+    const optimistic = optimisticFeedbackState(previous.feedback, previous.feedbackKind, tapped);
+    feedback = optimistic.feedback;
+    feedbackKind = optimistic.kind;
+    reflectFeedback();
     try {
       const response = await hana.api.fetch('/api/message-card/feedback', {
         method: 'POST',
