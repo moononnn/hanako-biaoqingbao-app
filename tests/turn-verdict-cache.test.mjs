@@ -188,3 +188,68 @@ test('辅助模型失败也记一笔，后续步不再白等', async () => {
   assert.equal(calls, afterFirst, '失败过的回合不该让后面每一步都再失败一次');
   assert.equal(second, undefined);
 });
+
+// ══════════════════════════════════════════════════════════
+//  频率抽签必须保持每步独立（这一批改动的红线）
+//
+//  提速只允许从「别重复问模型」上拿。抽签一旦合并成一回合一次，
+//  配图率就不再是用户配的那个数：一个回合走 8 步，老版实际配图率是
+//  1-(1-p)^8，90% 那档接近 100%；合并后只剩 90%，50% 那档直接拦腰砍。
+// ══════════════════════════════════════════════════════════
+
+test('频率为 0 时三步都不抽中，一次模型都不问', async () => {
+  observer.__resetTurnVerdicts();
+  const shared = await import('../lib/shared.js');
+  shared.writeAgentFreq({
+    version: 2, global_enabled: true, code_enabled: true,
+    default_daily: 0, default_task: 0,
+    agents: { hanako: { enabled: true, daily: 0, task: 0 } },
+  });
+  try {
+    const counter = { calls: 0 };
+    const ctx = makeCtx(counter);
+    const steps = [
+      [userMsg],
+      [userMsg, assistantToolCall, toolResult],
+      [userMsg, assistantToolCall, toolResult, assistantToolCall, toolResult],
+    ];
+    for (const msgs of steps) {
+      const r = await observer.observeBeforeStep({ ctx, messages: msgs, session: SESSION });
+      assert.equal(r, undefined, '没抽中就不该注入');
+    }
+    assert.equal(counter.calls, 0, '没抽中连模型都不该问');
+  } finally {
+    shared.writeAgentFreq({
+      version: 2, global_enabled: true, code_enabled: true,
+      default_daily: 100, default_task: 100,
+      agents: { hanako: { enabled: true, daily: 100, task: 100 } },
+    });
+  }
+});
+
+test('没抽中的步不写缓存，后面抽中仍能正常分析（不把频率偷换成一次）', async () => {
+  observer.__resetTurnVerdicts();
+  const shared = await import('../lib/shared.js');
+  // 用 1% 保证第一步大概率抽不中；抽不中就什么都不写，不留下「这回合不配图」的结论。
+  shared.writeAgentFreq({
+    version: 2, global_enabled: true, code_enabled: true,
+    default_daily: 1, default_task: 1,
+    agents: { hanako: { enabled: true, daily: 1, task: 1 } },
+  });
+  try {
+    const counter = { calls: 0 };
+    const ctx = makeCtx(counter);
+    // 连跑 200 步，1% 频率下总会抽中几次；抽中就该真的问一次模型。
+    for (let i = 0; i < 200; i += 1) {
+      await observer.observeBeforeStep({ ctx, messages: [userMsg], session: SESSION });
+      if (counter.calls > 0) break;
+    }
+    assert.ok(counter.calls > 0, '1% 抽 200 次都没中，说明抽签被打断了');
+  } finally {
+    shared.writeAgentFreq({
+      version: 2, global_enabled: true, code_enabled: true,
+      default_daily: 100, default_task: 100,
+      agents: { hanako: { enabled: true, daily: 100, task: 100 } },
+    });
+  }
+});
