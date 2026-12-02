@@ -190,6 +190,74 @@ test('辅助模型失败也记一笔，后续步不再白等', async () => {
 });
 
 // ══════════════════════════════════════════════════════════
+//  缓存本身的边界：会话隔离、过期、注入登记
+//
+//  这三项都不会报错，只会让行为静默跑偏：
+//  跨会话串味 → 别人的情绪被用在这个会话上；不过期 → 旧判定一直挂在那里；
+//  复用不登记 → 模型没发图时 post-assistant 不会补发，图就凭空少了。
+// ══════════════════════════════════════════════════════════
+
+const OTHER_SESSION = {
+  sessionId: '01a29999-aaaa-7000-bf4f-000000000001',
+  sessionPath: 'C:\\fake\\sessions\\other.jsonl',
+};
+
+test('不同会话的同一句话互不干扰', async () => {
+  observer.__resetTurnVerdicts();
+  const counter = { calls: 0 };
+  const ctx = makeCtx(counter);
+
+  await observer.observeBeforeStep({ ctx, messages: [userMsg], session: SESSION });
+  assert.equal(counter.calls, 1);
+
+  // 另一个会话说了同一句话：不共享缓存，得自己问一次
+  const other = await observer.observeBeforeStep({ ctx, messages: [userMsg], session: OTHER_SESSION });
+  assert.equal(counter.calls, 2, '另一个会话不能白拿别人的判定');
+  assert.ok(other?.messages);
+});
+
+test('缓存过了 90 秒就失效，同一句话会重新分析', async () => {
+  observer.__resetTurnVerdicts();
+  const counter = { calls: 0 };
+  const ctx = makeCtx(counter);
+
+  await observer.observeBeforeStep({ ctx, messages: [userMsg], session: SESSION });
+  assert.equal(counter.calls, 1);
+
+  const realNow = Date.now;
+  Date.now = () => realNow() + 91 * 1000;
+  try {
+    await observer.observeBeforeStep({ ctx, messages: [userMsg], session: SESSION });
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(counter.calls, 2, '过期后应该重新问一次，不能拿一分半前的旧判定糊弄');
+});
+
+test('复用路径也要登记注入记录（不然 post-assistant 不会补发）', async () => {
+  observer.__resetTurnVerdicts();
+  const pseudo = await import('../lib/pseudo-tag.js');
+  pseudo.__resetInjectionsForTests?.();
+  const counter = { calls: 0 };
+  const ctx = makeCtx(counter);
+
+  await observer.observeBeforeStep({ ctx, messages: [userMsg], session: SESSION });
+  const first = pseudo.peekInjection(SESSION.sessionPath);
+  assert.equal(first?.emotion, '委屈', '第一步要登记情绪，补发才有依据');
+
+  // 第二步走复用：开头会 clearInjection，复用路径必须把它补回去
+  const second = await observer.observeBeforeStep({
+    ctx,
+    messages: [userMsg, assistantToolCall, toolResult],
+    session: SESSION,
+  });
+  assert.equal(counter.calls, 1, '复用不该再问模型');
+  assert.ok(second?.messages);
+  const again = pseudo.peekInjection(SESSION.sessionPath);
+  assert.equal(again?.emotion, '委屈', '复用路径忘了登记的话，模型不发图就永远没人补');
+});
+
+// ══════════════════════════════════════════════════════════
 //  频率抽签必须保持每步独立（这一批改动的红线）
 //
 //  提速只允许从「别重复问模型」上拿。抽签一旦合并成一回合一次，

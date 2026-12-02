@@ -54,6 +54,9 @@ const FP_RE = /\bfp=(\S+)/;
  * 「复用」和「真分析」是最关键的两类：每一次复用，在老版本里就是一次真实模型调用。
  */
 function classify(body) {
+  // 子代理会话行必须先认出来：它不在其他任何分支里，会被归到 other 然后丢掉，
+  // 而排除子代理步数全靠它。丢掉的后果是排除失效且不报错（数字静默失真）。
+  if (body.includes('子代理会话')) return { kind: 'subagent' };
   if (body.includes('♻️ 同一回合复用判定')) return { kind: 'reuse', tagged: 'reuse_inject' };
   if (body.includes('♻️ 同一回合已判过')) return { kind: 'reuse', tagged: 'reuse_skip' };
   if (body.includes('✅ 情绪感知')) return { kind: 'analyze', outcome: 'inject', ms: num(body) };
@@ -79,8 +82,7 @@ const raw = readFileSync(logPath, 'utf-8').split('\n');
 const now = Date.now();
 const cutoff = hours > 0 ? now - hours * 3600 * 1000 : 0;
 
-const events = [];
-for (const line of raw) {
+const events = [];for (const line of raw) {
   const m = line.match(LINE_RE);
   if (!m) continue;
   const ts = Date.parse(m[1]);
@@ -103,6 +105,30 @@ if (events.length === 0) {
   console.error('日志里没有可统计的事件（可能太新或被轮转掉了）。');
   process.exit(1);
 }
+
+// ── 撇除子代理会话 ──────────────────────────────────────
+// 子代理会话的 pre-step 同样会记 step 行，但它们一张图都不会配（路径里带 subagent-sessions，
+// 观察器进去第一件事就是返回）。不排掉的话「每回合步数」被拉高、「问模型次数」不变，
+// 比例看着特别好看，但那是假数。今天实测 1691 条 step 里有 283 条是子代理的。
+const subagentSids = new Set();
+const subagentSteps = new Set();
+for (let i = 0; i < events.length; i += 1) {
+  if (!events[i].body.includes('子代理会话')) continue;
+  if (events[i].sid && events[i].sid !== 'unknown') subagentSids.add(events[i].sid);
+  // 老日志那行没带 s=，往前找最近的那个 step 单独标记。
+  for (let j = i - 1; j >= 0 && j > i - 4; j -= 1) {
+    if (events[j].kind === 'step') { subagentSteps.add(events[j]); break; }
+  }
+}
+const subagentCount = events.filter(e => e.kind === 'step'
+  && (subagentSids.has(e.sid) || subagentSteps.has(e))).length;
+const kept = events.filter(e => !subagentSids.has(e.sid) && !subagentSteps.has(e));
+if (kept.length === 0) {
+  console.error('排除子代理会话后没有剩下任何事件。');
+  process.exit(1);
+}
+events.length = 0;
+events.push(...kept);
 
 // ── 切回合 ──────────────────────────────────────────────
 // 回合靠「指纹」认：指纹是「最后一条用户消息的下标 + 内容」，它变了才是真的换了一轮。
@@ -286,7 +312,7 @@ if (asJson) {
 console.log('');
 console.log(`表情包 · 配图开销报告`);
 console.log(`日志：${logPath}`);
-console.log(`覆盖：${spanFrom} → ${spanTo}（${events.length} 条事件${legacyCount ? `，其中 ${legacyCount} 条是没带会话标识的老格式` : ''}）`);
+console.log(`覆盖：${spanFrom} → ${spanTo}（${events.length} 条事件${subagentCount ? `，已排除 ${subagentCount} 条子代理会话的步` : ''}${legacyCount ? `，其中 ${legacyCount} 条是没带会话标识的老格式` : ''}）`);
 console.log('');
 
 if (splitAt) {
