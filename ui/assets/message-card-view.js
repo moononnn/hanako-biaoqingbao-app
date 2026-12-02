@@ -388,9 +388,31 @@ export function mountMessageCard({ showCaption = false } = {}) {
   }
 
   function headerIsCurrent(ticket) {
-    return ticket === chromeTicket && currentHeader && currentHeader.id === recordId
-      && currentHeader.session === boundSessionId && !stoodDown && !document.hidden && !!window.innerWidth
-      && !chromePageHidden && chromeLifecycleActive;
+    return headerBlockReason(ticket) === 'ok';
+  }
+
+  // 被挡时到底栽在哪一项——不拆开就只能看到「标题没上去」，猜不出原因。
+  function headerBlockReason(ticket) {
+    if (ticket !== chromeTicket) return 'ticket-stale';
+    if (!currentHeader) return 'no-header';
+    if (currentHeader.id !== recordId) return 'record-changed';
+    if (currentHeader.session !== boundSessionId) return 'session-changed';
+    if (stoodDown) return 'stood-down';
+    if (document.hidden) return 'page-hidden';
+    if (!window.innerWidth) return 'no-width';
+    if (chromePageHidden) return 'chrome-hidden';
+    if (!chromeLifecycleActive) return 'lifecycle-inactive';
+    return 'ok';
+  }
+
+  // 同一张卡同一个原因只记一次，不算刷屏。
+  const reportedHeaderSkips = new Set();
+  function reportHeaderSkipOnce() {
+    const reason = headerBlockReason(chromeTicket);
+    const key = recordId + ':' + reason;
+    if (reportedHeaderSkips.has(key)) return;
+    reportedHeaderSkips.add(key);
+    report('CHROME-SKIP ' + recordId + ' reason=' + reason + chromeInstanceTag());
   }
 
   function setCardHeader(title) {
@@ -418,7 +440,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
   }
 
   function submitHeader(ticket) {
-    if (!headerIsCurrent(ticket)) return;
+    if (!headerIsCurrent(ticket)) {
+      reportHeaderSkipOnce();
+      return;
+    }
     if (!hana?.chrome || typeof hana.chrome.set !== 'function') {
       report('CHROME-FAIL ' + recordId + chromeInstanceTag() + ' code=API_UNAVAILABLE');
       return;
@@ -1149,7 +1174,16 @@ export function mountMessageCard({ showCaption = false } = {}) {
       claimToken = result.data.claimToken || null;
       if (result.data.duplicate) { collapseSelf('同一张图别处已经在画'); return; }
       stoodDown = false;
+      // 标题要不要上报，取决于宿主说这张卡现在可不可见。这个值在页面刚开时拍一次快照，
+      // 此后只有宿主发变化事件才更新；宿主不发，它就永远停在旧值、标题也永远发不出去。
+      // 能拿到记录本身就说明这张卡正在工作，此时拿最新快照重算一次。
+      chromeLifecycleActive = headerLifecycleIsActive(hana.lifecycle?.getSnapshot?.());
       if (caption) caption.hidden = false;
+      // 标题先上：它只依赖这条记录（谁配的、什么情绪），跟图片字节没半点关系。
+      // 老顺序是等图下载完才设标题，图一慢，宿主外框就一直挂着「对话内表情包」，
+      // 而那个默认标题本身就是投递时写死的 card.title。
+      // 下面图到位后还会再设一次，那一坎负责用晚到的配置名（userName）校正。
+      setCardHeader(cardTitleFor({ sender: result.data.sender, agentName: result.data.agentName, emotion: result.data.emotion, userName: config.userName }));
       const picture = await hana.api.fetch('/api/paper-plane-message/image' + query);
       if (!picture.ok) throw new Error('这张图片已不可用');
       const blob = await picture.blob();
