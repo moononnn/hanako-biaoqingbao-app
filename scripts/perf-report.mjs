@@ -47,6 +47,7 @@ const LINE_RE = /^(\d{4}-\d{2}-\d{2}T[\d:.]+Z) \[context\] (.*)$/;
 const MS_RE = /耗时 (\d+)ms/;
 const MSG_RE = /agent=\S+ messages=(-?\d+)/;
 const SID_RE = /\bs=([A-Za-z0-9_-]+)/;
+const FP_RE = /\bfp=(\S+)/;
 
 /**
  * 一条日志归成哪种事件。
@@ -60,7 +61,10 @@ function classify(body) {
   if (body.includes('校准未通过')) return { kind: 'analyze', outcome: 'reject', ms: num(body) };
   if (body.includes('情绪分析失败')) return { kind: 'analyze', outcome: 'fail', ms: num(body) };
   if (body.includes('窗口频率=') && body.includes('未通过')) return { kind: 'lotto_miss' };
-  if (MSG_RE.test(body)) return { kind: 'step', messages: Number(body.match(MSG_RE)[1]) };
+  if (MSG_RE.test(body)) {
+    const fpMatch = body.match(FP_RE);
+    return { kind: 'step', messages: Number(body.match(MSG_RE)[1]), fp: fpMatch ? fpMatch[1] : '' };
+  }
   if (body.includes('窗口=')) return { kind: 'window' };
   return { kind: 'other' };
 }
@@ -101,29 +105,37 @@ if (events.length === 0) {
 }
 
 // ── 切回合 ──────────────────────────────────────────────
-// 同一会话里，messages 条数一旦不再增长（或倒退），就是新的一轮用户消息；
-// 间隔超过 15 分钟也切开，防止一个会话挂着一整天被算成一个大回合。
+// 回合靠「指纹」认：指纹是「最后一条用户消息的下标 + 内容」，它变了才是真的换了一轮。
+// 不能靠 messages 条数：一个回合里 messages 每步 +2，一路涨到两百多，
+// 实际一个长会话会被算成一整个回合（207 步那种数就是这么来的）。
+// 带 fp 的新日志只认 fp；没 fp 的老日志退化到「条数不再增长 + 间隔超 15 分钟」。
 const TURN_GAP_MS = 15 * 60 * 1000;
-const turnOf = new Map();   // sid -> 当前回合对象
+const turnOf = new Map();
 const turns = [];
-let current = null;
 let lastMessages = new Map();
 
 for (const ev of events) {
   if (ev.kind !== 'step') continue;
-  const prev = lastMessages.get(ev.sid);
   const prevTurn = turnOf.get(ev.sid);
-  const isNew = !prevTurn
-    || ev.messages <= prev
-    || ev.ts - prevTurn.lastTs > TURN_GAP_MS;
-  if (isNew) {
-    current = { sid: ev.sid, startTs: ev.ts, lastTs: ev.ts, steps: 0, analyze: 0, reuse: 0, waitMs: 0, inject: 0 };
-    turns.push(current);
-    turnOf.set(ev.sid, current);
+  const fpValid = ev.fp && ev.fp !== '-';
+  let isNew;
+  if (!prevTurn) {
+    isNew = true;
+  } else if (fpValid) {
+    // 没有用户消息的步（fp 为 -）不切回合，沿用上一个
+    isNew = Boolean(prevTurn.fp) && prevTurn.fp !== ev.fp;
+  } else {
+    isNew = ev.messages <= (lastMessages.get(ev.sid) ?? -1) || ev.ts - prevTurn.lastTs > TURN_GAP_MS;
   }
-  current = turnOf.get(ev.sid);
-  current.steps += 1;
-  current.lastTs = ev.ts;
+  if (isNew) {
+    const turn = { sid: ev.sid, fp: fpValid ? ev.fp : '', startTs: ev.ts, lastTs: ev.ts, steps: 0, analyze: 0, reuse: 0, waitMs: 0, inject: 0 };
+    turns.push(turn);
+    turnOf.set(ev.sid, turn);
+  }
+  const turn = turnOf.get(ev.sid);
+  if (!turn.fp && fpValid) turn.fp = ev.fp;
+  turn.steps += 1;
+  turn.lastTs = ev.ts;
   lastMessages.set(ev.sid, ev.messages);
 }
 
@@ -185,7 +197,6 @@ function pctile(arr, p) {
 const avg = (arr) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0);
 
 function summarize(list) {
-  const d = list.flatMap(t => []);   // 占位，保持签名整齐
   const turnsWithAnalyze = list.filter(t => t.analyze + t.reuse > 0);
   return {
     turns: list.length,
@@ -239,7 +250,7 @@ function block(label, s) {
 function pack(list) {
   const sub = list.length ? list : turns;
   const dur = [];
-  let analyze = 0, reuse = 0, inject = 0, none = 0, reject = 0, fail = 0;
+  let analyze = 0, reuse = 0, reuseInject = 0, reuseSkip = 0, inject = 0, none = 0, reject = 0, fail = 0;
   for (const ev of events.filter(e => sub.some(t => t.sid === e.sid && e.ts >= t.startTs - 1000 && e.ts <= t.lastTs + 60000))) {
     if (ev.kind === 'analyze') {
       analyze += 1;
@@ -249,12 +260,15 @@ function pack(list) {
       if (ev.outcome === 'reject') reject += 1;
       if (ev.outcome === 'fail') fail += 1;
     }
-    if (ev.kind === 'reuse') reuse += 1;
+    if (ev.kind === 'reuse') {
+      reuse += 1;
+      if (ev.tagged === 'reuse_inject') reuseInject += 1; else reuseSkip += 1;
+    }
   }
   const a = avg(dur);
   return {
     turns: summarize(sub),
-    totals: { steps: sub.reduce((x, t) => x + t.steps, 0), analyze, reuse, inject, none, reject, fail },
+    totals: { steps: sub.reduce((x, t) => x + t.steps, 0), analyze, reuse, reuseInject, reuseSkip, inject, none, reject, fail },
     avgMs: a,
     p50: pctile(dur, 0.5),
     p90: pctile(dur, 0.9),
