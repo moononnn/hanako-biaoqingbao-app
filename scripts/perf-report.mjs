@@ -78,7 +78,7 @@ function num(body) {
 }
 
 // ── 读日志 ──────────────────────────────────────────────
-const raw = readFileSync(logPath, 'utf-8').split('\n');
+const raw = readFileSync(logPath, 'utf-8').split(/\r?\n/);
 const now = Date.now();
 const cutoff = hours > 0 ? now - hours * 3600 * 1000 : 0;
 
@@ -139,27 +139,23 @@ const TURN_GAP_MS = 15 * 60 * 1000;
 const turnOf = new Map();
 const turns = [];
 let lastMessages = new Map();
+let stepsWithoutFp = 0;
 
 for (const ev of events) {
   if (ev.kind !== 'step') continue;
-  const prevTurn = turnOf.get(ev.sid);
   const fpValid = ev.fp && ev.fp !== '-';
-  let isNew;
-  if (!prevTurn) {
-    isNew = true;
-  } else if (fpValid) {
-    // 没有用户消息的步（fp 为 -）不切回合，沿用上一个
-    isNew = Boolean(prevTurn.fp) && prevTurn.fp !== ev.fp;
-  } else {
-    isNew = ev.messages <= (lastMessages.get(ev.sid) ?? -1) || ev.ts - prevTurn.lastTs > TURN_GAP_MS;
-  }
+  // 没指纹的步只计数，不参与回合切分。
+  // 硬切就是造假数：切碎了会把一个真回合拆成好几个，每个各算一次分析，
+  // 「每回合问模型」就被抽高成 3.9（真值应该接近 1）。
+  if (!fpValid) { stepsWithoutFp += 1; continue; }
+  const prevTurn = turnOf.get(ev.sid);
+  const isNew = !prevTurn || (Boolean(prevTurn.fp) && prevTurn.fp !== ev.fp);
   if (isNew) {
-    const turn = { sid: ev.sid, fp: fpValid ? ev.fp : '', startTs: ev.ts, lastTs: ev.ts, steps: 0, analyze: 0, reuse: 0, waitMs: 0, inject: 0 };
+    const turn = { sid: ev.sid, fp: ev.fp, startTs: ev.ts, lastTs: ev.ts, steps: 0, analyze: 0, reuse: 0, waitMs: 0, inject: 0 };
     turns.push(turn);
     turnOf.set(ev.sid, turn);
   }
   const turn = turnOf.get(ev.sid);
-  if (!turn.fp && fpValid) turn.fp = ev.fp;
   turn.steps += 1;
   turn.lastTs = ev.ts;
   lastMessages.set(ev.sid, ev.messages);
@@ -312,7 +308,10 @@ if (asJson) {
 console.log('');
 console.log(`表情包 · 配图开销报告`);
 console.log(`日志：${logPath}`);
-console.log(`覆盖：${spanFrom} → ${spanTo}（${events.length} 条事件${subagentCount ? `，已排除 ${subagentCount} 条子代理会话的步` : ''}${legacyCount ? `，其中 ${legacyCount} 条是没带会话标识的老格式` : ''}）`);
+console.log(`覆盖：${spanFrom} → ${spanTo}（${events.length} 条事件${subagentCount ? `，已排除 ${subagentCount} 条子代理会话的步` : ''}）`);
+if (stepsWithoutFp) {
+  console.log(`回合统计：${stepsWithoutFp} 条步没有回合指纹（重载前的老日志），只计入总数，不参与回合切分`);
+}
 console.log('');
 
 if (splitAt) {

@@ -216,7 +216,7 @@ test('不同会话的同一句话互不干扰', async () => {
   assert.ok(other?.messages);
 });
 
-test('缓存过了 90 秒就失效，同一句话会重新分析', async () => {
+test('缓存过了 30 分钟就失效，同一句话会重新分析', async () => {
   observer.__resetTurnVerdicts();
   const counter = { calls: 0 };
   const ctx = makeCtx(counter);
@@ -225,13 +225,37 @@ test('缓存过了 90 秒就失效，同一句话会重新分析', async () => {
   assert.equal(counter.calls, 1);
 
   const realNow = Date.now;
-  Date.now = () => realNow() + 91 * 1000;
+  Date.now = () => realNow() + 31 * 60 * 1000;
   try {
     await observer.observeBeforeStep({ ctx, messages: [userMsg], session: SESSION });
   } finally {
     Date.now = realNow;
   }
-  assert.equal(counter.calls, 2, '过期后应该重新问一次，不能拿一分半前的旧判定糊弄');
+  assert.equal(counter.calls, 2, '过期后应该重新问一次，不能拿半小时前的旧判定糊弄');
+});
+
+test('长回合里缓存一直有效：90 秒不会让它过期', async () => {
+  // Code 页一个任务回合能跑半小时（实测最长 80 步）。
+  // 90 秒 TTL 的时代，这类回合平均又问 3.9 次、最多 20 次，提速在长回合里几乎漏光。
+  observer.__resetTurnVerdicts();
+  const counter = { calls: 0 };
+  const ctx = makeCtx(counter);
+
+  await observer.observeBeforeStep({ ctx, messages: [userMsg], session: SESSION });
+  assert.equal(counter.calls, 1);
+
+  const realNow = Date.now;
+  Date.now = () => realNow() + 5 * 60 * 1000;
+  try {
+    await observer.observeBeforeStep({
+      ctx,
+      messages: [userMsg, assistantToolCall, toolResult],
+      session: SESSION,
+    });
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(counter.calls, 1, '回合还没结束，五分钟后再走一步也不该重新问');
 });
 
 test('复用路径也要登记注入记录（不然 post-assistant 不会补发）', async () => {
