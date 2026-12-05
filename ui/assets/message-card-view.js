@@ -104,7 +104,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   const image = document.getElementById('image');
   const caption = document.getElementById('caption');
   const status = document.getElementById('status');
-  // v0.9.7 - 卡片上那两组常驻按钮整个删了（反馈全在右键菜单里）：
+  // v0.8.3 - 卡片上那两组常驻按钮整个删了（反馈全在右键菜单里）：
   // fb-card / fb-pos / fb-fit / fb-neg / fb-misfit / fb-chat-row / fb-chat-btn 都不再存在。
   const toast = document.getElementById('fb-toast');
   const chatPanel = document.getElementById('chat-panel');
@@ -113,7 +113,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   const chatMsgs = document.getElementById('chat-msgs');
   const chatInput = document.getElementById('chat-input');
   const chatSendBtn = document.getElementById('chat-send-btn');
-  // v0.9.0 - 右键悬浮菜单：原来的常驻三键收进这里
+  // v0.8.3 - 右键悬浮菜单：原来的常驻三键收进这里
   const ctxMenu = document.getElementById('ctx-menu');
   const ctxPos = document.getElementById('ctx-pos');
   const ctxFit = document.getElementById('ctx-fit');
@@ -190,9 +190,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
   // 拿渲染宽度回算会自己卷成一个小盒子。
   // 档位（偏好设置 → 配图卡片）决定上限：auto = 小图原尺寸、大图填满聊天列；
   // small/medium/large = 对应档位宽，开着「小图自适应」时不把比档位小的图放大。
-  // v0.9.6 - 「三键行要的宽」那套计算整个拆了：三键已经不常驻，卡片宽度只看图片。
+  // v0.8.3 - 「三键行要的宽」那套计算整个拆了：三键已经不常驻，卡片宽度只看图片。
 
-  // v0.9.6 - 反馈入口全部在右键菜单里，卡片上那排常驻三键不再存在，
+  // v0.8.3 - 反馈入口全部在右键菜单里，卡片上那排常驻三键不再存在，
   // 所以宽度需求只剩图片自己（档位只当上限）。
   function targetWidth() {
     // v0.1.29 - 聊天模式下不看图片多大，面板本身需要一整条宽度（窄图卡片也撑到上限）。
@@ -252,7 +252,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       return rect?.height ? Math.ceil(rect.height) : 0;
     };
     parts.push(elementHeight(caption));
-    // v0.9.7 - 入口行和常驻三键都删了，高度只剩图片、配文与状态行。
+    // v0.8.3 - 入口行和常驻三键都删了，高度只剩图片、配文与状态行。
     parts.push(elementHeight(status));
     const visible = parts.filter(part => part > 0);
     if (!visible.length) return 0;
@@ -529,7 +529,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   }
 
   // v0.1.29 - 「和小花聊聊」原本只在点过「不喜欢」之后出现；
-  // v0.9.7 - 入口搬进右键菜单、卡片上那一行也删了，这里只剩刷新菜单文案。
+  // v0.8.3 - 入口搬进右键菜单、卡片上那一行也删了，这里只剩刷新菜单文案。
   function syncChatEntry() {
     syncContextMenu();
   }
@@ -1206,7 +1206,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
     }
   }
 
-  // v0.9.0 - 反馈入口从常驻三键改成右键：卡片平时只剩图，右键才出菜单。
+  // v0.8.3 - 反馈入口从常驻三键改成右键：卡片平时只剩图，右键才出菜单。
   // 菜单在 iframe 视口内定位，靠近右边/下边就向左上翻，免得被框边裁掉。
   function markCtxItem(element, visible, checked, label) {
     if (!element) return;
@@ -1223,8 +1223,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
     const fit = feedback === 'positive' && (feedbackKind === 'context' || feedbackKind === 'both');
     const negative = feedback === 'negative';
     const misfit = feedback === 'misfit';
-    // v0.9.6 - 设置页那个「显示反馈按钮」开关已经拆了：反馈全在右键菜单里，没得选。
-    // v0.9.1 - 四项全部常显：右键菜单是用户主动唤出来的，一次给全比“先点一步才多出两项”好找。
+    // v0.8.3 - 设置页那个「显示反馈按钮」开关已经拆了：反馈全在右键菜单里，没得选。
+    // v0.8.3 - 四项全部常显：右键菜单是用户主动唤出来的，一次给全比“先点一步才多出两项”好找。
     // 选中的那行图标变实心，比只换文案更容易一眼认出来。
     markCtxItem(ctxPos, true, like, like ? '已喜欢' : '喜欢');
     markCtxItem(ctxFit, true, fit, fit ? '已应景' : '应景');
@@ -1233,7 +1233,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
     if (ctxChat) {
       ctxChat.hidden = !chatStickerId;
       ctxChat.disabled = chatOpen;
-      // v0.9.2 - 横排块只有 44 宽，文字得短：「和小花聊聊」在标题里说清楚就行
+      // v0.8.3 - 横排块只有 44 宽，文字得短：「和小花聊聊」在标题里说清楚就行
       const label = chatOpen ? '在聊了' : (chatHasLog ? '接着聊' : '聊聊');
       const span = typeof ctxChat.querySelector === 'function' ? ctxChat.querySelector('span') : null;
       if (span) span.textContent = label;
@@ -1289,7 +1289,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   document.addEventListener('wheel', closeContextMenu, { passive: true });
   window.addEventListener('resize', closeContextMenu);
 
-  // v0.9.7 - 内联聊天的入口：收、发、回车发；「开」在右键菜单里。
+  // v0.8.3 - 内联聊天的入口：收、发、回车发；「开」在右键菜单里。
   chatCollapse?.addEventListener('click', () => closeChat());
   chatSendBtn?.addEventListener('click', () => sendChat());
   chatInput?.addEventListener('keydown', (event) => {

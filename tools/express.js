@@ -254,7 +254,9 @@ function reply(obj) {
 //   固定档时初始宽度直接用档位宽（宿主开窗即按档位），高度按图比例算，避免先弹 400 大白框再缩。
 // v0.33.78 - 固定档 + smart(小图自适应)开：原图小于档位宽时按原尺寸算初始高度，避免小图被拉伸；
 //   关时一律按档位宽（强行统一）。与前端 fitDecision 同口径。
-const BTN_RESERVE = 50; // 底部反馈按钮排预留：8(gap) + 30(按钮区) + 12(body padding)；v0.33.4 去掉 img-card 边框/内边距(14) 后同步调小
+// v0.8.3 - 卡片上的常驻反馈按钮排已删（反馈改到右键菜单），这里只留 body 上下 padding，
+// 不再给按钮区预留 30px，否则初始宽高比会多出一截白，得等前端 resize 才收。
+const BTN_RESERVE = 12;
 const SIZE_MODE_WIDTH = { small: 160, medium: 260, large: 400 };
 function calcCardAspectRatio(size, smart, sizeMode) {
   if (!size || !size.width || !size.height) return '400:430';

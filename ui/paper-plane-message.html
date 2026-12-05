@@ -57,23 +57,23 @@ img{max-height:min(320px, calc(100vh - 12px))}
 .chat-input:focus{outline:none;border-color:#8dc7af}
 .chat-send{border:1px solid #5dae8e;border-radius:10px;background:#5dae8e;color:#fff;font-size:12px;padding:6px 12px;cursor:pointer;flex-shrink:0}
 .chat-send:disabled{opacity:.55;cursor:default}
-/* v0.9.1 - 回执从三键里挑出来独立浮层：三键不常驻了，藏在里面的提示会跟着消失（点了没反应就是这个）。 */
+/* v0.8.3 - 回执从三键里挑出来独立浮层：三键不常驻了，藏在里面的提示会跟着消失（点了没反应就是这个）。 */
 .fb-toast{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:10000;background:#fafdfb;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:11.5px;color:#2d3a35;box-shadow:0 6px 16px rgba(64,91,80,.16);opacity:0;transition:opacity .16s;pointer-events:none;max-width:calc(100% - 20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fb-toast.show{opacity:1}
-/* v0.9.2 - 菜单改成横排图标块：不是一列文字条目，而是五个小方块，图标在上文字在下。
+/* v0.8.3 - 菜单改成横排图标块：不是一列文字条目，而是五个小方块，图标在上文字在下。
    一行排完，总高 60 出头，比竖排列表轻得多，也不会盖住太多图。 */
 .ctx-menu{position:fixed;z-index:9999;display:flex;flex-wrap:wrap;gap:2px;padding:7px;max-width:calc(100vw - 12px);border:1px solid #e8f1ec;border-radius:14px;background:#fffdfa;box-shadow:0 10px 24px rgba(64,91,80,.16)}
 .ctx-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:44px;padding:6px 2px;border:0;border-radius:10px;background:transparent;color:#4a6b5c;font:inherit;font-size:10.5px;line-height:1;cursor:pointer;transition:background .12s,color .12s,transform .12s}
 .ctx-tile:hover{background:#f1f8f3;transform:translateY(-1px)}
 .ctx-tile svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-/* v0.9.5 - 颜色改由 data-tone + data-checked 两个属性决定：
+/* v0.8.3 - 颜色改由 data-tone + data-checked 两个属性决定：
    之前只有 data-checked，没有加到 on-love / on-hate 这些类上，所以点了根本不变色。
    正向暖（青绿/蜜橙），负向冷（玻粉/雾蓝），两组一眼分得开。 */
 .ctx-tile[data-tone="love"][data-checked="1"]{background:#e8f6ee;color:#3d8f68}
 .ctx-tile[data-tone="fit"][data-checked="1"]{background:#fdf4e5;color:#b78432}
 .ctx-tile[data-tone="hate"][data-checked="1"]{background:#fcebf1;color:#bd5a78}
 .ctx-tile[data-tone="misfit"][data-checked="1"]{background:#e9f1f7;color:#52799a}
-/* v0.9.3 - 选中不再在右上角打勾：图标自己变成实心带色，比一个小勾好认得多 */
+/* v0.8.3 - 选中不再在右上角打勾：图标自己变成实心带色，比一个小勾好认得多 */
 .ctx-tile[data-checked="1"] svg{fill:currentColor}
 .ctx-tile[data-checked="1"] span{font-weight:600}
 /* 不喜欢是“心被划掉”：选中时心填实心，那条斜线反过来画成白色，一线就分清了 */
@@ -81,7 +81,7 @@ img{max-height:min(320px, calc(100vh - 12px))}
 .ctx-tile:disabled{opacity:.4;cursor:default;transform:none}
 .ctx-tile.ctx-soft{color:#b0546e}
 .ctx-tile.ctx-soft:hover{background:#fdf0f5}
-/* v0.9.8 - 悬浮说明不再用浏览器原生 title（那个黄框是系统画的，改不了），
+/* v0.8.3 - 悬浮说明不再用浏览器原生 title（那个黄框是系统画的，改不了），
    自己画一个跟菜单同材质的小胶囊，鼠标停上去才浮出来。 */
 .ctx-tile[data-tip]::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%) translateY(3px);padding:4px 9px;border-radius:8px;background:#fffdfa;border:1px solid #e2ece7;box-shadow:0 5px 12px rgba(64,91,80,.14);color:#4a6b5c;font-family:inherit;font-size:10.5px;line-height:1.25;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s,transform .12s}
 .ctx-tile[data-tip]:hover::after{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -89,7 +89,7 @@ img{max-height:min(320px, calc(100vh - 12px))}
 <article class="message">
   <img id="image" alt="发送的表情包" hidden>
   <p class="caption" id="caption"></p>
-  <!-- v0.9.1 - 回执单独一层：它原来长在常驻三键里面，三键删了，提示得自己站着 -->
+  <!-- v0.8.3 - 回执单独一层：它原来长在常驻三键里面，三键删了，提示得自己站着 -->
   <span class="fb-toast" id="fb-toast" role="status"></span>
   <section class="chat-panel" id="chat-panel" hidden aria-label="和小花聊聊这张图">
     <header class="chat-head">
