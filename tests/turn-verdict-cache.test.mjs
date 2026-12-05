@@ -331,12 +331,12 @@ test('没抽中的步不写缓存，后面抽中仍能正常分析（不把频�
   try {
     const counter = { calls: 0 };
     const ctx = makeCtx(counter);
-    // 连跑 200 步，1% 频率下总会抽中几次；抽中就该真的问一次模型。
-    for (let i = 0; i < 200; i += 1) {
+    // 连跑 1000 步：1% 频率下每步独立抽签，200 步全不中的概率仍有 13%（会偶发假红），到 1000 步才降到万分之四。
+    for (let i = 0; i < 1000; i += 1) {
       await observer.observeBeforeStep({ ctx, messages: [userMsg], session: SESSION });
       if (counter.calls > 0) break;
     }
-    assert.ok(counter.calls > 0, '1% 抽 200 次都没中，说明抽签被打断了');
+    assert.ok(counter.calls > 0, '1% 抽 1000 次都没中，说明抽签被打断了');
   } finally {
     shared.writeAgentFreq({
       version: 2, global_enabled: true, code_enabled: true,

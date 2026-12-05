@@ -368,6 +368,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
   let chromeRetries = 0;
   let chromeRetryTimer = 0;
   let currentHeader = null;
+  // 最近一次真正交给宿主的标题：记录到手与图到位会各推一次，内容一样就不重发。
+  let submittedHeader = null;
   let chromePageHidden = false;
   let chromeLifecycleActive = headerLifecycleIsActive(hana.lifecycle?.getSnapshot?.());
 
@@ -417,6 +419,13 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function setCardHeader(title) {
     if (!title) return;
+    // 记录到手先用已知信息推一次，图到位后再推一次校正晚到的配置名。
+    // 两次内容一样就没必要重发：宿主外框会照原样再设一遍，白闪一下。
+    if (submittedHeader && submittedHeader.title === title && submittedHeader.id === recordId
+      && submittedHeader.session === boundSessionId && submittedHeader.ticket === chromeTicket) {
+      currentHeader = { title, id: recordId, session: boundSessionId };
+      return;
+    }
     invalidateHeader();
     currentHeader = { title, id: recordId, session: boundSessionId };
     submitHeader(chromeTicket);
@@ -424,6 +433,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function restoreCardHeader() {
     if (currentHeader && currentHeader.id === recordId && currentHeader.session === boundSessionId) {
+      // 恢复是重新交给宿主一份标题（视图可能重建过），不是重复上报，不能走过去重。
+      pauseHeader();
       setCardHeader(currentHeader.title);
     }
   }
@@ -450,6 +461,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
     }
     chromeRevision += 1;
     const revision = chromeRevision;
+    // 发起即记下：同标题重入时能跳过，不必等宿主回包（图快时回包常常晚于图）。
+    submittedHeader = { revision, title: currentHeader.title, id: recordId, session: boundSessionId, ticket };
     report('CHROME-SEND ' + recordId + chromeInstanceTag() + ' revision=' + revision);
     try {
       Promise.resolve(hana.chrome.set({ revision, title: currentHeader.title, titleMode: 'show' }))
