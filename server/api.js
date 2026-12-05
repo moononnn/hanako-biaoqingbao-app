@@ -2025,7 +2025,6 @@ const GALLERY_SORT_MODES = ['added_desc', 'added_asc', 'tagged_desc', 'descripti
       const cfg = {
         smallImageFit: typeof body.smallImageFit === 'boolean' ? body.smallImageFit : (typeof old.smallImageFit === 'boolean' ? old.smallImageFit : true),
         smallImageThreshold: threshold,
-        showFeedbackButtons: typeof body.showFeedbackButtons === 'boolean' ? body.showFeedbackButtons : (typeof old.showFeedbackButtons === 'boolean' ? old.showFeedbackButtons : true),
         sizeMode: validModes.includes(body.sizeMode) ? body.sizeMode : (validModes.includes(old.sizeMode) ? old.sizeMode : 'auto'),
         // v0.34.57 - 伙伴配图自评总闸：默认开；关掉后自评既不产生也不生效，已记的账保留
         agentSelfNote: typeof body.agentSelfNote === 'boolean' ? body.agentSelfNote : (typeof old.agentSelfNote === 'boolean' ? old.agentSelfNote : true),

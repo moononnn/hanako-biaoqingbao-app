@@ -62,7 +62,6 @@ export function buildBootData() {
     __DISPLAY_CONFIG__: readJson('display-config.json', {
       smallImageFit: true,
       smallImageThreshold: 200,
-      showFeedbackButtons: true,
       sizeMode: 'auto',
       agentSelfNote: true,
       // v0.2.12：图库排序档位，新装/旧数据都落到「加入时间 新→旧」

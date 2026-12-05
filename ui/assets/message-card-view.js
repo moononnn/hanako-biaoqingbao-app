@@ -13,7 +13,7 @@ const CLAIM_DIAGNOSTIC_VERSION = 'render-diag-0.2.5';
 const CARD_MIN_WIDTH = 120;
 // 固定档位的宽度（preferences 里头的 small / medium / large）
 const MODE_WIDTH = { small: 180, medium: 240, large: CARD_MAX_WIDTH };
-const DEFAULT_CONFIG = { sizeMode: 'auto', smallImageFit: true, smallImageThreshold: 200, showFeedbackButtons: true };
+const DEFAULT_CONFIG = { sizeMode: 'auto', smallImageFit: true, smallImageThreshold: 200 };
 // v0.1.27 - 卡头标题由页面自己交给宿主。宿主清单里那个静态的「表情包」是分类名，
 // 图片就在旁边，再说一遍等于什么也没说；这里按「谁发的 + 当时什么情绪」拼一句人话。
 // 名字、情绪缺一个就退掉那一截，两个都缺也不能剩个空标题。
@@ -104,21 +104,22 @@ export function mountMessageCard({ showCaption = false } = {}) {
   const image = document.getElementById('image');
   const caption = document.getElementById('caption');
   const status = document.getElementById('status');
-  const fbCard = document.getElementById('fb-card');
-  const posBtn = document.getElementById('fb-pos');
-  const fitBtn = document.getElementById('fb-fit');
-  const negBtn = document.getElementById('fb-neg');
-  // v0.7.7 - 点过「不喜欢」之后多出来的一档：把这一笔降成场景账，不动图库权重
-  const misfitBtn = document.getElementById('fb-misfit');
+  // v0.9.7 - 卡片上那两组常驻按钮整个删了（反馈全在右键菜单里）：
+  // fb-card / fb-pos / fb-fit / fb-neg / fb-misfit / fb-chat-row / fb-chat-btn 都不再存在。
   const toast = document.getElementById('fb-toast');
-  const chatRow = document.getElementById('fb-chat-row');
-  const chatBtn = document.getElementById('fb-chat-btn');
   const chatPanel = document.getElementById('chat-panel');
   const chatThumb = document.getElementById('chat-thumb');
   const chatCollapse = document.getElementById('chat-collapse');
   const chatMsgs = document.getElementById('chat-msgs');
   const chatInput = document.getElementById('chat-input');
   const chatSendBtn = document.getElementById('chat-send-btn');
+  // v0.9.0 - 右键悬浮菜单：原来的常驻三键收进这里
+  const ctxMenu = document.getElementById('ctx-menu');
+  const ctxPos = document.getElementById('ctx-pos');
+  const ctxFit = document.getElementById('ctx-fit');
+  const ctxNeg = document.getElementById('ctx-neg');
+  const ctxMisfit = document.getElementById('ctx-misfit');
+  const ctxChat = document.getElementById('ctx-chat');
 
   let generation = 0;
   let binding = '';
@@ -162,6 +163,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   // 有账时入口写「接着聊」，销案（确认改完）后记录清掉、返回「和小花聊聊」。
   let chatHasLog = false;
   let chatSettled = false;
+  let ctxOpen = false;
 
   // 尺寸档位与反馈按钮开关都读同一份显示配置（偏好设置 → 配图卡片）。
   // 读不到就用默认值：卡片照常显示，不让配置读失败拖累图片。
@@ -177,7 +179,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   // 三键的显隐也要跟着配置重算：配置比图片回包晚到时，按钮会按默认值错显一遍。
   // v0.5.5 - 图片是否放大也要补算：之前只在图片加载那条路上设一次，配置晚到就会把
   // 「图片铺满 100%」和「宽度只报 132」搭在一起，结果是图被放大却只给了 122 高的框，上下全裁。
-  configReady.then(() => { applyImageUpscale(); syncFeedbackVisibility(); resize(true); }).catch(() => {});
+  configReady.then(() => { applyImageUpscale(); resize(true); }).catch(() => {});
 
   // 图片是否铺满内容宽（关掉「小图自适应」时铺满）。只此一处，加载后和配置回来都走它。
   function applyImageUpscale() {
@@ -188,21 +190,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
   // 拿渲染宽度回算会自己卷成一个小盒子。
   // 档位（偏好设置 → 配图卡片）决定上限：auto = 小图原尺寸、大图填满聊天列；
   // small/medium/large = 对应档位宽，开着「小图自适应」时不把比档位小的图放大。
-  // 三键行真正需要的宽度：按钮 CSS 是 flex-shrink:0，加起来就是它占的地方。
-  // v0.5.4 - 不用容器 offsetWidth：iframe 被宿主开窄时它已经被压扁，拿它当基准会越量越小（插件版 v0.33.73 踩过同一个坑）。
-  // 首帧还没布局时（按钮 offsetWidth 全是 0）退到保守估算，宁可多留一点也不让「不喜欢」被裁。
-  // v0.7.8 - 三键的宽度就是卡片的最小宽度，不再为了消白边去缩按钮。
-  // 170 宽的图配 196 的三键行，左右各 13px；宿主给的窗宽只增不减，旧卡缩不回去，只有新卡才按新值挂载。
-  const FB_ROW_FALLBACK_WIDTH = 196;
-  function feedbackRowWidth() {
-    if (!fbCard || fbCard.hidden || config.showFeedbackButtons === false) return 0;
-    const buttons = typeof fbCard.querySelectorAll === 'function' ? fbCard.querySelectorAll('.fb-btn') : [];
-    let sum = 0;
-    for (const button of buttons) sum += Number(button.offsetWidth) || 0;
-    if (!sum) return FB_ROW_FALLBACK_WIDTH;
-    return sum + Math.max(0, buttons.length - 1) * 6 + 8;  // gap 6px + 左右 padding 4px
-  }
+  // v0.9.6 - 「三键行要的宽」那套计算整个拆了：三键已经不常驻，卡片宽度只看图片。
 
+  // v0.9.6 - 反馈入口全部在右键菜单里，卡片上那排常驻三键不再存在，
+  // 所以宽度需求只剩图片自己（档位只当上限）。
   function targetWidth() {
     // v0.1.29 - 聊天模式下不看图片多大，面板本身需要一整条宽度（窄图卡片也撑到上限）。
     if (chatOpen) return CARD_MAX_WIDTH;
@@ -215,7 +206,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
     const naturalW = Number(image?.naturalWidth) || 0;
     // 关掉「小图自适应」时图片放大铺满上限；开着就按原尺寸，不放大防糊。
     const imgWant = naturalW > 0 && config.smallImageFit !== false ? naturalW + BODY_PADDING : cap;
-    const want = Math.max(imgWant, feedbackRowWidth());
+    const want = imgWant;
     return Math.max(CARD_MIN_WIDTH, Math.min(cap, want));
   }
 
@@ -261,11 +252,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       return rect?.height ? Math.ceil(rect.height) : 0;
     };
     parts.push(elementHeight(caption));
-    // v0.1.31 - 入口行也要算进高度！
-    // 卡片的框是按我们上报的高度开的，漏算哪一行，那一行就落在可视区外面被裁掉：
-    // 入口明明显示了，用户却什么都看不到（2026-10-07 实机就撞在这里）。
-    parts.push(elementHeight(chatRow));
-    parts.push(elementHeight(fbCard));
+    // v0.9.7 - 入口行和常驻三键都删了，高度只剩图片、配文与状态行。
     parts.push(elementHeight(status));
     const visible = parts.filter(part => part > 0);
     if (!visible.length) return 0;
@@ -535,35 +522,16 @@ export function mountMessageCard({ showCaption = false } = {}) {
     return { feedback: next === null ? null : 'positive', kind: next };
   }
 
+  // 反馈状态只落到右键菜单上：卡片上已经没有别的反馈控件了。
   function reflectFeedback() {
-    const like = feedback === 'positive' && (feedbackKind === 'image' || feedbackKind === 'both');
-    const fit = feedback === 'positive' && (feedbackKind === 'context' || feedbackKind === 'both');
-    const negative = feedback === 'negative';
-    if (posBtn) { posBtn.classList.toggle('on-love', like); posBtn.textContent = like ? '已喜欢' : '喜欢'; }
-    if (fitBtn) { fitBtn.classList.toggle('on-fit', fit); fitBtn.textContent = fit ? '已应景' : '应景'; }
-    if (negBtn) { negBtn.classList.toggle('on-hate', negative); negBtn.textContent = negative ? '已反馈' : '不喜欢'; }
-    // 「这次不应景」是 negative 的降级档：同一根轴上的另一格，不是第四个按钮
-    const misfit = feedback === 'misfit';
-    if (misfitBtn) {
-      misfitBtn.classList.toggle('on-misfit', misfit);
-      // 选中态文案要短：窄图卡上两个胶囊并排，多两个字就会顶到边界。
-      misfitBtn.textContent = misfit ? '已记不应景' : '不应景';
-    }
+    syncContextMenu();
     syncChatEntry();
   }
 
-  // v0.1.29 - 「和小花聊聊」只在点过「不喜欢」之后出现：入口轻一点，
-  // 喜欢这张图的人不会被多余按钮打扰；已经打开聊天面板时它自然收起来。
+  // v0.1.29 - 「和小花聊聊」原本只在点过「不喜欢」之后出现；
+  // v0.9.7 - 入口搬进右键菜单、卡片上那一行也删了，这里只剩刷新菜单文案。
   function syncChatEntry() {
-    if (!chatRow) return;
-    if (chatBtn) chatBtn.textContent = chatHasLog ? '接着聊' : '和小花聊聊';
-    const shouldShow = Boolean((feedback === 'negative' || feedback === 'misfit') && chatStickerId && !chatOpen);
-    // 没变就不折腾：尺寸上报是个来回，多余的上报会把宿主也拖进重排
-    if (chatRow.hidden === !shouldShow) return;
-    chatRow.hidden = !shouldShow;
-    // v0.1.31 - 入口出现/消失都会改变卡片高度，当场重报一次，
-    // 否则按钮落在外头，用户看到的就是「点了没反应」。
-    resize(false);
+    syncContextMenu();
   }
 
   // 三键状态由后端算（同维度再点=取消、跨维度=叠加、both 再点剩另一个），
@@ -861,17 +829,12 @@ export function mountMessageCard({ showCaption = false } = {}) {
     setChatBusy(false);
   }
 
-  function syncFeedbackVisibility() {
-    if (fbCard) fbCard.hidden = !chatStickerId || config.showFeedbackButtons === false;
-  }
-
   function openChat() {
     if (!chatStickerId) { showToast('这张图不在图库里，标签改不了', true); return; }
     chatOpen = true;
     if (chatPanel) chatPanel.hidden = false;
     if (image) image.hidden = true;
     if (caption) caption.hidden = true;
-    if (fbCard) fbCard.hidden = true;
     syncChatEntry();
     // 缩略图跟图片用的是同一个 blob，收图不能把 URL 释放了
     if (chatThumb && image) {
@@ -897,7 +860,6 @@ export function mountMessageCard({ showCaption = false } = {}) {
     if (chatPanel) chatPanel.hidden = true;
     if (image && imageUrl) image.hidden = false;
     if (caption) caption.hidden = false;
-    syncFeedbackVisibility();
     syncChatEntry();
     chatSuggestion = null;
     chatDropped = new Set();
@@ -1062,7 +1024,6 @@ export function mountMessageCard({ showCaption = false } = {}) {
     invalidateHeader();
     clearImage();
     if (caption) { caption.textContent = ''; caption.hidden = true; }
-    if (fbCard) fbCard.hidden = true;
     resetChatState();
     if (status) status.textContent = '';
     if (!quiet) report('STAND-DOWN ' + recordId + ' | ' + note);
@@ -1122,7 +1083,6 @@ export function mountMessageCard({ showCaption = false } = {}) {
       resetChatState();
       clearImage();
       if (caption) caption.textContent = '';
-      if (fbCard) fbCard.hidden = true;
       // 宿主给得出上下文却没给编号，和它什么都还没给，是两回事。
       if (context) {
         clearTimeout(reviveTimer);
@@ -1155,7 +1115,6 @@ export function mountMessageCard({ showCaption = false } = {}) {
     if (!keepOldImage) {
       invalidateHeader();
       if (caption) caption.textContent = '';
-      if (fbCard) fbCard.hidden = true;
       clearImage();
     }
     binding = id;
@@ -1212,8 +1171,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       feedback = result.data.feedback || null;
       feedbackKind = result.data.feedbackKind || null;
       chatStickerId = String(result.data.stickerId || '');
-      // 图库里还认得这张图才给反馈入口；用户把反馈按钮关掉时也不显示。
-      syncFeedbackVisibility();
+      // 图库里还认得这张图，右键菜单才给反馈入口。
       // 关掉「小图自适应」时图片放大填满档位宽；开着就按原尺寸（不放大防糊）。
       applyImageUpscale();
       reflectFeedback();
@@ -1242,19 +1200,96 @@ export function mountMessageCard({ showCaption = false } = {}) {
       chatStickerId = '';
       resetChatState();
       clearImage();
-      syncFeedbackVisibility();
       syncChatEntry();
       status.textContent = error?.message || '图片读取失败';
       resize(true);
     }
   }
 
-  posBtn?.addEventListener('click', () => sendFeedback('image'));
-  fitBtn?.addEventListener('click', () => sendFeedback('context'));
-  negBtn?.addEventListener('click', () => sendFeedback('negative'));
-  misfitBtn?.addEventListener('click', () => sendFeedback('misfit'));
-  // v0.1.29 - 内联聊天的四个入口：开、收、发、回车发。
-  chatBtn?.addEventListener('click', () => openChat());
+  // v0.9.0 - 反馈入口从常驻三键改成右键：卡片平时只剩图，右键才出菜单。
+  // 菜单在 iframe 视口内定位，靠近右边/下边就向左上翻，免得被框边裁掉。
+  function markCtxItem(element, visible, checked, label) {
+    if (!element) return;
+    element.hidden = !visible;
+    element.dataset.checked = checked ? '1' : '0';
+    // 图标是 SVG，别拿 textContent 把它冲掉：文字都包在 span 里
+    const text = typeof element.querySelector === 'function' ? element.querySelector('span') : null;
+    if (text) text.textContent = label;
+    else element.textContent = label;
+  }
+
+  function syncContextMenu() {
+    const like = feedback === 'positive' && (feedbackKind === 'image' || feedbackKind === 'both');
+    const fit = feedback === 'positive' && (feedbackKind === 'context' || feedbackKind === 'both');
+    const negative = feedback === 'negative';
+    const misfit = feedback === 'misfit';
+    // v0.9.6 - 设置页那个「显示反馈按钮」开关已经拆了：反馈全在右键菜单里，没得选。
+    // v0.9.1 - 四项全部常显：右键菜单是用户主动唤出来的，一次给全比“先点一步才多出两项”好找。
+    // 选中的那行图标变实心，比只换文案更容易一眼认出来。
+    markCtxItem(ctxPos, true, like, like ? '已喜欢' : '喜欢');
+    markCtxItem(ctxFit, true, fit, fit ? '已应景' : '应景');
+    markCtxItem(ctxNeg, true, negative, negative ? '已反馈' : '不喜欢');
+    markCtxItem(ctxMisfit, true, misfit, misfit ? '已记下' : '不应景');
+    if (ctxChat) {
+      ctxChat.hidden = !chatStickerId;
+      ctxChat.disabled = chatOpen;
+      // v0.9.2 - 横排块只有 44 宽，文字得短：「和小花聊聊」在标题里说清楚就行
+      const label = chatOpen ? '在聊了' : (chatHasLog ? '接着聊' : '聊聊');
+      const span = typeof ctxChat.querySelector === 'function' ? ctxChat.querySelector('span') : null;
+      if (span) span.textContent = label;
+      else ctxChat.textContent = label;
+    }
+  }
+
+  function openContextMenu(event) {
+    if (!ctxMenu || !ctxPos) return;
+    const canFeedback = Boolean(chatStickerId);
+    const canChat = Boolean(chatStickerId) && !chatOpen;
+    if (!canFeedback && !canChat) return;
+    event.preventDefault();
+    event.stopPropagation();
+    syncContextMenu();
+    ctxMenu.hidden = false;
+    ctxMenu.style.visibility = 'hidden';
+    ctxMenu.style.left = '0px';
+    ctxMenu.style.top = '0px';
+    const box = ctxMenu.getBoundingClientRect();
+    const pad = 6;
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    let x = Number(event.clientX) || 0;
+    let y = Number(event.clientY) || 0;
+    if (x + box.width + pad > vw) x = Math.max(pad, x - box.width);
+    if (y + box.height + pad > vh) y = Math.max(pad, y - box.height);
+    ctxMenu.style.left = Math.round(x) + 'px';
+    ctxMenu.style.top = Math.round(y) + 'px';
+    ctxMenu.style.visibility = '';
+    ctxOpen = true;
+  }
+
+  function closeContextMenu() {
+    if (!ctxMenu || !ctxOpen) return;
+    ctxMenu.hidden = true;
+    ctxOpen = false;
+  }
+
+  image?.addEventListener('contextmenu', openContextMenu);
+  ctxPos?.addEventListener('click', () => { closeContextMenu(); sendFeedback('image'); });
+  ctxFit?.addEventListener('click', () => { closeContextMenu(); sendFeedback('context'); });
+  ctxNeg?.addEventListener('click', () => { closeContextMenu(); sendFeedback('negative'); });
+  ctxMisfit?.addEventListener('click', () => { closeContextMenu(); sendFeedback('misfit'); });
+  ctxChat?.addEventListener('click', () => { closeContextMenu(); openChat(); });
+  document.addEventListener('pointerdown', (event) => {
+    if (!ctxOpen || !ctxMenu || typeof ctxMenu.contains !== 'function') return;
+    if (ctxMenu.contains(event.target)) return;
+    closeContextMenu();
+  }, true);
+  window.addEventListener('blur', closeContextMenu);
+  window.addEventListener('keydown', (event) => { if (event?.key === 'Escape') closeContextMenu(); });
+  document.addEventListener('wheel', closeContextMenu, { passive: true });
+  window.addEventListener('resize', closeContextMenu);
+
+  // v0.9.7 - 内联聊天的入口：收、发、回车发；「开」在右键菜单里。
   chatCollapse?.addEventListener('click', () => closeChat());
   chatSendBtn?.addEventListener('click', () => sendChat());
   chatInput?.addEventListener('keydown', (event) => {

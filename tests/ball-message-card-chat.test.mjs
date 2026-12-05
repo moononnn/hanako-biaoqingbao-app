@@ -26,7 +26,7 @@ function createDom() {
     const node = {
       tagName: tag, children: [], parent: null, textContent: '', value: '', src: '',
       type: '', hidden: false, disabled: false, style: {}, scrollTop: 0, scrollHeight: 0,
-      naturalWidth: 600, naturalHeight: 400, events: {}, attributes: {},
+      naturalWidth: 600, naturalHeight: 400, events: {}, attributes: {}, dataset: {},
     };
     let className = '';
     Object.defineProperty(node, 'className', {
@@ -69,8 +69,9 @@ function createDom() {
   return { element, findIn };
 }
 
-const CARD_IDS = ['image', 'caption', 'status', 'fb-card', 'fb-pos', 'fb-fit', 'fb-neg', 'fb-toast',
-  'fb-chat-row', 'fb-chat-btn', 'chat-panel', 'chat-thumb', 'chat-collapse', 'chat-msgs', 'chat-input', 'chat-send-btn'];
+const CARD_IDS = ['image', 'caption', 'status', 'fb-toast',
+  'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-chat',
+  'chat-panel', 'chat-thumb', 'chat-collapse', 'chat-msgs', 'chat-input', 'chat-send-btn'];
 
 // 节点里的文本要递归收：视图把文字放在子孙 span 上，只看直接子节点的 textContent 会拿到空字符串。
 function textOf(node) {
@@ -82,8 +83,6 @@ function mount({ fetch, record = {} }) {
   const dom = createDom();
   const elements = {};
   for (const id of CARD_IDS) elements[id] = dom.element('div');
-  // 入口行有真实高度：卡片上报的高度必须把它算进去（2026-10-07 实机栽在这）
-  elements['fb-chat-row'].rectHeight = 26;
   const message = dom.element('article');
   let onContext;
   const calls = [];
@@ -111,7 +110,7 @@ function mount({ fetch, record = {} }) {
       surface: { getContext: () => ({ cardInstanceId: ID, embeddedSessionId: 's1' }), onContextChanged(callback) { onContext = callback; } },
       api: { fetch: async (route, init) => {
         if (route === '/api/display-config') {
-          return { ok: true, json: async () => ({ ok: true, data: { sizeMode: 'auto', smallImageFit: true, showFeedbackButtons: true } }) };
+          return { ok: true, json: async () => ({ ok: true, data: { sizeMode: 'auto', smallImageFit: true } }) };
         }
         if (route.startsWith('/api/message-card-context')) return { ok: true, json: async () => ({ ok: true }) };
         calls.push({ route, init });
@@ -161,40 +160,36 @@ function machine(overrides = {}) {
   return { fetch, seen, routes, state };
 }
 
-test('「和小花聊聊」只在点过不喜欢之后出现', async () => {  const m = machine();
+test('「和小花聊聊」收进右键菜单，卡片上不再出现那一行', async () => {  const m = machine();
   const state = mount({ fetch: m.fetch });
   await settle();
-  assert.equal(state.elements['fb-chat-row'].hidden, true, '喜欢/没表态时不该多一个按钮');
-  state.elements['fb-neg'].dispatch('click');
+  assert.ok(state.elements['ctx-chat'], '聊天入口搬到右键菜单里了');
+  state.elements['ctx-neg'].dispatch('click');
   await settle();
-  assert.equal(state.elements['fb-neg'].textContent, '已反馈');
-  assert.equal(state.elements['fb-chat-row'].hidden, false, '点了不喜欢才给聊天入口');
+  assert.equal(state.elements['ctx-neg'].textContent, '已反馈');
 });
 
-// 2026-10-07 实机回归：入口行出现后卡片没变高，它落在可视区外面被裁掉，
-// 用户看到的就是「点了不喜欢，什么也没出现」。
-test('入口行出现后要重报尺寸，把它算进卡片高度', async () => {
+// 入口行搬进右键菜单后，点反馈不该再让卡片变高。
+// （旧版这条测的是「入口行出现后要重报尺寸」，入口不在卡片上之后这类现场不会再出现）
+test('点过不喜欢之后卡片高度不变：入口已经不在卡片上', async () => {
   const m = machine();
   const state = mount({ fetch: m.fetch });
   await settle();
-  // v0.7.9：图片没就绪前不上报尺寸（避免空壳高度先开一次），先让图片就绪再验行变化。
+  // v0.7.9：图片没就绪前不上报尺寸（避免空壳高度先开一次），先让图片就绪再验。
   state.elements.image.dispatch('load');
   await settle();
-  assert.equal(state.elements['fb-chat-row'].hidden, true, '没表态时入口是隐藏的');
   const before = state.resizeRequests[state.resizeRequests.length - 1].height;
-  state.elements['fb-neg'].dispatch('click');
+  state.elements['ctx-neg'].dispatch('click');
   await settle();
-  assert.equal(state.elements['fb-chat-row'].hidden, false);
   const after = state.resizeRequests[state.resizeRequests.length - 1].height;
-  assert.ok(after > before, `入口出现后卡片要变高（前 ${before}，后 ${after}）`);
-  assert.equal(after - before, 26 + 8, '差值就是入口行高度 + 一道 flex 间距');
+  assert.equal(after, before, `卡片高度不该变（前 ${before}，后 ${after}）`);
 });
 
-test('记录里已经是不喜欢时，入口直接就在', async () => {
+test('记录里已经是不喜欢时，聊天入口也还在菜单里', async () => {
   const m = machine({ recordExtra: { feedback: 'negative', feedbackKind: null } });
   const state = mount({ fetch: m.fetch });
   await settle();
-  assert.equal(state.elements['fb-chat-row'].hidden, false);
+  assert.equal(state.elements['ctx-chat'].hidden, false, '有图就还能从菜单进去接着聊');
 });
 
 test('打开聊天：面板顶上来，图片和三键收起来，尺寸按面板上报', async () => {
@@ -202,12 +197,10 @@ test('打开聊天：面板顶上来，图片和三键收起来，尺寸按面�
   const state = mount({ fetch: m.fetch });
   await settle();
   const before = state.resizeRequests.length;
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   await settle();
   assert.equal(state.elements['chat-panel'].hidden, false);
   assert.equal(state.elements.image.hidden, true, '图片收进缩略图');
-  assert.equal(state.elements['fb-card'].hidden, true);
-  assert.equal(state.elements['fb-chat-row'].hidden, true, '面板开着就不用再摆入口');
   const last = state.resizeRequests[state.resizeRequests.length - 1];
   assert.equal(last.width, 316, '聊天面板要一整条宽度');
   assert.equal(last.height, 352, '面板高 340 + 卡片内边距 12');
@@ -221,7 +214,7 @@ test('发一句话：打到聊天路由，回的正文落进消息流', async ()
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '这张图表达的是撒娇，不是开心';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -246,7 +239,7 @@ test('建议卡：只列真的变了的字段，逐行给出「现在 → 改完
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '情绪不对';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -270,7 +263,7 @@ test('建议卡里不想改的那条可以单独丢掉，确认时不提交它',
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '调一下';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -300,7 +293,7 @@ test('确认成功：建议卡变回执，聊天流里留一句改了什么', as
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '描述改一下';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -328,7 +321,7 @@ test('确认没成功：建议卡和按钮留在原地，原因写卡里，能�
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '描述改一下';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -359,7 +352,7 @@ test('回包丢了但图库其实已经改上：回查落盘，判成成功', as
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '描述改一下';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -377,7 +370,7 @@ test('模型没配：给一句人话指路，不是甩内部报错', async () =>
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '试试';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -394,7 +387,7 @@ test('收起聊天：图片和三键回来，账还留着以便接着聊', async
   // v0.7.9：图片没就绪前不上报尺寸，先让它就绪（收起后要重报回图片那一版高度）。
   state.elements.image.dispatch('load');
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '聊一句';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -402,9 +395,7 @@ test('收起聊天：图片和三键回来，账还留着以便接着聊', async
   await settle();
   assert.equal(state.elements['chat-panel'].hidden, true);
   assert.equal(state.elements.image.hidden, false);
-  assert.equal(state.elements['fb-card'].hidden, false, '三键要回来');
-  assert.equal(state.elements['fb-chat-row'].hidden, false, '还是不喜欢状态，入口还在');
-  assert.equal(state.elements['fb-chat-btn'].textContent, '接着聊', '聊过就该说接着聊');
+  assert.equal(state.elements['ctx-chat'].textContent, '接着聊', '聊过就该说接着聊');
   assert.equal(m.seen.close.length, 0, '收起不销账：服务端会话与记录都留着，下次接着看接着聊');
   const last = state.resizeRequests[state.resizeRequests.length - 1];
   assert.equal(last.height !== 352, true, '收起后不该还是聊天面板那个高度');
@@ -422,8 +413,8 @@ test('卡片重放：记录里的聊天接回来，旧建议与「不要的那�
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  assert.equal(state.elements['fb-chat-btn'].textContent, '接着聊', '有没聊完的账，入口就该这么说');
-  state.elements['fb-chat-btn'].dispatch('click');
+  assert.equal(state.elements['ctx-chat'].textContent, '接着聊', '有没聊完的账，入口就该这么说');
+  state.elements['ctx-chat'].dispatch('click');
   await settle();
   assert.equal(state.elements['chat-panel'].hidden, false);
   const bubbles = state.elements['chat-msgs'].children.filter(child => String(child.className).includes('chat-msg'));
@@ -451,7 +442,7 @@ test('确认改完就算销案：收起后重开是崭新的一轮', async () =>
   });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   state.elements['chat-input'].value = '描述改一下';
   state.elements['chat-send-btn'].dispatch('click');
   await settle();
@@ -460,12 +451,13 @@ test('确认改完就算销案：收起后重开是崭新的一轮', async () =>
     .find(child => child.textContent === '确认修改').dispatch('click');
   await settle();
   assert.ok(state.dom.findIn(card, '.sug-done'), '先看到回执');
-  assert.equal(state.elements['fb-chat-btn'].textContent, '和小花聊聊', '销案后入口回到常态说法');
+  assert.equal(state.elements['ctx-chat'].textContent, '在聊了', '面板还开着，菜单说在聊了');
   // 服务端那边把记录清了（这里让回包跟着变），收起再打开不该看见旧账
   m.state.chatLog = null;
   state.elements['chat-collapse'].dispatch('click');
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  assert.equal(state.elements['ctx-chat'].textContent, '聊聊', '销案收起后回到常态说法');
+  state.elements['ctx-chat'].dispatch('click');
   await settle();
   const leftovers = state.elements['chat-msgs'].children
     .filter(child => String(child.className).includes('chat-msg'));
@@ -481,7 +473,7 @@ test('输入框高度不留残值：发完一条、收起面板都收回一行�
   const m = machine({ recordExtra: { feedback: 'negative' } });
   const state = mount({ fetch: m.fetch });
   await settle();
-  state.elements['fb-chat-btn'].dispatch('click');
+  state.elements['ctx-chat'].dispatch('click');
   const input = state.elements['chat-input'];
   input.style.height = '72px';
   input.value = '说一句';
@@ -497,7 +489,7 @@ test('输入框高度不留残值：发完一条、收起面板都收回一行�
 test('卡片页面自带聊天面板与入口那些节点', () => {
   for (const file of ['../ui/paper-plane-message.html']) {
     const html = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
-    for (const id of ['fb-chat-row', 'fb-chat-btn', 'chat-panel', 'chat-msgs', 'chat-input', 'chat-send-btn', 'chat-collapse']) {
+    for (const id of ['ctx-chat', 'chat-panel', 'chat-msgs', 'chat-input', 'chat-send-btn', 'chat-collapse']) {
       assert.ok(html.includes('id="' + id + '"'), `${file} 缺少 #${id}`);
     }
   }

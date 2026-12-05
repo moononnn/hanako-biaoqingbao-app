@@ -19,7 +19,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 function fakeElement(height = 0, natural = { naturalWidth: 600, naturalHeight: 400 }) {
   const classes = new Set();
   return {
-    textContent: '', hidden: false, style: {}, events: {}, ...natural,
+    textContent: '', hidden: false, style: {}, events: {}, dataset: {}, disabled: false, ...natural,
     classList: {
       toggle(name, on) { on ? classes.add(name) : classes.delete(name); },
       add(name) { classes.add(name); },
@@ -33,7 +33,8 @@ function fakeElement(height = 0, natural = { naturalWidth: 600, naturalHeight: 4
 }
 
 function ui(context, fetch, initialSearch = '', viewport = { width: 314, height: 51 }, pathname = '/paper-plane-message.html', timers = null, intervals = null, chromeSet = null, initialLifecycle = { visible: true, active: true }, displayConfig = null) {
-  const elements = Object.fromEntries(['image', 'caption', 'status', 'fb-card', 'fb-pos', 'fb-fit', 'fb-neg', 'fb-toast']
+  const elements = Object.fromEntries(['image', 'caption', 'status', 'fb-toast',
+    'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-chat']
     .map(key => [key, fakeElement(key === 'message' ? 240 : 0)]));
   const message = fakeElement(240);
   let onContext;
@@ -79,7 +80,7 @@ function ui(context, fetch, initialSearch = '', viewport = { width: 314, height:
       api: { fetch: async (route, init) => {
         // 显示配置与认不出记录时的现场上报都是卡片自己的前置/诊断请求，不计入「卡片数据请求」的断言。
         if (route === '/api/display-config') {
-          return { ok: true, json: async () => ({ ok: true, data: { sizeMode: 'auto', smallImageFit: true, showFeedbackButtons: true, ...(displayConfig || {}) }, ...displayConfigExtra }) };
+          return { ok: true, json: async () => ({ ok: true, data: { sizeMode: 'auto', smallImageFit: true, ...(displayConfig || {}) }, ...displayConfigExtra }) };
         }
         if (route.startsWith('/api/message-card-context')) {
           debugNotes.push(decodeURIComponent((route.match(/note=([^&]*)/) || [])[1] || ''));
@@ -460,19 +461,19 @@ test('feedback buttons post the tapped kind for this card record', async () => {
     return response(idA);
   });
   await settle();
-  assert.equal(state.elements['fb-card'].hidden, false, '有图库 id 才显示反馈入口');
-  state.elements['fb-fit'].events.click();
+  assert.ok(state.elements['ctx-menu'], '菜单节点在，平时收着不占位置');
+  state.elements['ctx-fit'].events.click();
   await settle();
   const posted = state.calls.find(call => call.route === '/api/message-card/feedback');
   assert.ok(posted, '点击应景要打到反馈路由');
   assert.deepEqual(JSON.parse(posted.init.body), { id: idA, feedbackKind: 'context' });
-  assert.equal(state.elements['fb-fit'].textContent, '已应景');
+  assert.equal(state.elements['ctx-fit'].textContent, '已应景');
   assert.equal(state.elements['fb-toast'].textContent, '已记下：这次很应景');
 });
 
-test('点了先亮：不等回包就把按钮点亮，回包到了再对账', async () => {
+test('点了先亮：不等回包就把菜单项点亮，回包到了再对账', async () => {
   // v0.8.1：宿主转发慢的时候（更新后常见），点下去半天没反应最难受。
-  // 按钮先按本地状态机亮起来，回包说成功就认，说失败就退回去并把原因说清楚。
+  // 菜单项先按本地状态机亮起来，回包说成功就认，说失败就退回去并把原因说清楚。
   let release;
   const delayed = new Promise(resolve => { release = resolve; });
   const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, (route) => {
@@ -482,15 +483,15 @@ test('点了先亮：不等回包就把按钮点亮，回包到了再对账', as
     return response(idA);
   });
   await settle();
-  state.elements['fb-fit'].events.click();
-  assert.equal(state.elements['fb-fit'].textContent, '已应景', '回包没到之前按钮就该先亮');
+  state.elements['ctx-fit'].events.click();
+  assert.equal(state.elements['ctx-fit'].textContent, '已应景', '回包没到之前就该先亮');
   release();
   await settle();
-  assert.equal(state.elements['fb-fit'].textContent, '已应景');
+  assert.equal(state.elements['ctx-fit'].textContent, '已应景');
   assert.equal(state.elements['fb-toast'].textContent, '已记下：这次很应景');
 });
 
-test('回包说失败：按钮退回原样并把原因说出来', async () => {
+test('回包说失败：菜单项退回原样并把原因说出来', async () => {
   const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, (route) => {
     if (route.startsWith('/api/message-card/feedback')) {
       return { ok: false, json: async () => ({ ok: false, error: '表情包不存在: stk-one' }) };
@@ -498,41 +499,26 @@ test('回包说失败：按钮退回原样并把原因说出来', async () => {
     return response(idA);
   });
   await settle();
-  state.elements['fb-neg'].events.click();
-  assert.equal(state.elements['fb-neg'].textContent, '已反馈', '先亮');
+  state.elements['ctx-neg'].events.click();
+  assert.equal(state.elements['ctx-neg'].textContent, '已反馈', '先亮');
   await settle();
-  assert.equal(state.elements['fb-neg'].textContent, '不喜欢', '没记上就要退回原样');
+  assert.equal(state.elements['ctx-neg'].textContent, '不喜欢', '没记上就要退回原样');
   assert.match(state.elements['fb-toast'].textContent, /记不下|没记上/);
 });
 
-test('card width follows the content, not the size mode cap', async () => {
-  // v0.5.4（issue #2）：宿主对卡槽宽度只增不减，首帧报多窄就多窄，所以宽度按内容需求走：
-  // max(图片要的宽, 三键行要的宽)，档位只当上限。三键还在时它才是需求的大头。
+test('三键收进右键菜单后，卡片宽度只跟图片走', async () => {
+  // v0.9.6：反馈入口全搬到右键菜单，卡片上不再有那排常驻按钮，
+  // 宽度需求就只剩图片自己（120）+ 卡片内边距（12）= 132。
   const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA));
   state.elements.image.naturalWidth = 120;
   state.elements.image.naturalHeight = 120;
   await settle();
   state.elements.image.events.load();
   await settle();
+  assert.ok(state.elements['ctx-menu'], '菜单节点在');
   const last = state.resizeRequests[state.resizeRequests.length - 1];
-  assert.equal(last.width, 196, '三键行占 196，图片只要 132，取大的一边');
-  assert.equal(last.height, 132, '高度按图片自身宽度 120 算（120 + 卡片内边距），不按内容宽抬到 304');
-});
-
-test('三键关掉后卡片收成图片那么大，不再留一段白框', async () => {
-  // 这是 issue #2 要的效果：隐藏按钮时宽度只剩图片自己的宽 + 卡片内边距（120 + 12 = 132）。
-  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA),
-    '', { width: 314, height: 51 }, '/paper-plane-message.html', null, null, null,
-    { visible: true, active: true }, { showFeedbackButtons: false });
-  state.elements.image.naturalWidth = 120;
-  state.elements.image.naturalHeight = 120;
-  await settle();
-  assert.equal(state.elements['fb-card'].hidden, true, '配置说关掉，三键就不该露出来');
-  state.elements.image.events.load();
-  await settle();
-  const last = state.resizeRequests[state.resizeRequests.length - 1];
-  assert.equal(last.width, 132, '没有三键时宽度就是图片宽 + 内边距');
-  assert.equal(last.height, 132);
+  assert.equal(last.width, 132, '宽度就是图片宽 + 内边距');
+  assert.equal(last.height, 132, '高度按图片自身宽度 120 算（120 + 卡片内边距）');
 });
 
 test('图片还没量到自然尺寸时不上报宽度', async () => {
@@ -553,8 +539,8 @@ test('feedback state from the record is reflected on the buttons', async () => {
   const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' },
     () => response(idA, '', 'session-one', { feedback: 'negative', feedbackKind: null }));
   await settle();
-  assert.equal(state.elements['fb-neg'].textContent, '已反馈');
-  assert.equal(state.elements['fb-pos'].textContent, '喜欢');
+  assert.equal(state.elements['ctx-neg'].textContent, '已反馈');
+  assert.equal(state.elements['ctx-pos'].textContent, '喜欢');
 });
 
 test('cards no longer render a title row or a source line', () => {
@@ -562,7 +548,8 @@ test('cards no longer render a title row or a source line', () => {
   const paper = fs.readFileSync(new URL('../ui/paper-plane-message.html', import.meta.url), 'utf8');
   assert.ok(!paper.includes('class="source"'), '不该再有来源小字');
   assert.ok(!paper.includes('顺手配的表情'));
-  assert.ok(paper.includes('id="fb-pos"') && paper.includes('id="fb-fit"') && paper.includes('id="fb-neg"'));
+  assert.ok(paper.includes('id="ctx-pos"') && paper.includes('id="ctx-fit"') && paper.includes('id="ctx-neg"'));
+  assert.ok(!paper.includes('id="fb-card"') && !paper.includes('id="fb-chat-row"'), '常驻按钮的节点应该已经删了');
   assert.ok(!paper.includes('通过纸飞机发送'));
 });
 
