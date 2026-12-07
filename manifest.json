@@ -58,7 +58,7 @@
         "face": {
           "image": "assets/cover.png"
         },
-        "cardForm": "flush",
+        "cardForm": "edge-to-edge",
         "titleMode": "hide"
       }
     ],
