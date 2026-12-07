@@ -33,7 +33,7 @@ function fakeElement(height = 0, natural = { naturalWidth: 600, naturalHeight: 4
 }
 
 function ui(context, fetch, initialSearch = '', viewport = { width: 314, height: 51 }, pathname = '/paper-plane-message.html', timers = null, intervals = null, chromeSet = null, initialLifecycle = { visible: true, active: true }, displayConfig = null) {
-  const elements = Object.fromEntries(['image', 'caption', 'status', 'fb-toast',
+  const elements = Object.fromEntries(['image', 'caption', 'card-head', 'status', 'fb-toast',
     'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-chat']
     .map(key => [key, fakeElement(key === 'message' ? 240 : 0)]));
   const message = fakeElement(240);
@@ -713,8 +713,10 @@ test('伙伴配的图：标题写清是谁顺手配的哪张心情', async () =>
   await settle();
   assert.equal(state.chromeSets.length, 1, '记录到手后交一次标题');
   assert.equal(state.chromeSets[0].title, '小花 顺手配了张「开心」的表情包');
-  assert.equal(state.chromeSets[0].titleMode, 'show');
+  assert.equal(state.chromeSets[0].titleMode, 'hide', '卡头文字交给卡片自己画');
   assert.equal(state.chromeSets[0].revision, 1);
+  // v0.8.6 - 同一行标题必须也画在卡片自己身上：宿主卡头在文档重建后会退回默认值。
+  assert.equal(state.elements['card-head'].textContent, '小花 顺手配了张「开心」的表情包');
 });
 
 test('伙伴配的图：缺情绪不带引号那截，缺名字不带名字那截', async () => {
@@ -970,6 +972,7 @@ test('宿主标题恢复：缺少lifecycle API仍沿用上下文恢复', async (
 });
 
 test('卡头标题走页面自己交的那条路（显式 show、revision 递增）', () => {
-  assert.ok(viewSource.includes("titleMode: 'show'"), '标题策略要显式 show，别让清单里那个 hide 顺手把它藏了');
+  assert.ok(viewSource.includes("titleMode: 'hide'"), '标题改由卡片自己画，卡头不再显文字，别又退回 show');
+  assert.ok(viewSource.includes("getElementById('card-head')"), '卡内标题行必须存在，宿主重建后靠它撑住标题');
   assert.ok(viewSource.includes('chromeRevision += 1'), '同一视图内 revision 必须严格递增');
 });

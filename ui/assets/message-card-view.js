@@ -103,6 +103,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
   const message = document.querySelector('.message');
   const image = document.getElementById('image');
   const caption = document.getElementById('caption');
+  // v0.8.6 - 卡片自己画的标题行（宿主卡头在文档重建后会退回默认值，不能靠它）。
+  const cardHead = document.getElementById('card-head');
   const status = document.getElementById('status');
   // v0.8.3 - 卡片上那两组常驻按钮整个删了（反馈全在右键菜单里）：
   // fb-card / fb-pos / fb-fit / fb-neg / fb-misfit / fb-chat-row / fb-chat-btn 都不再存在。
@@ -254,6 +256,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
       return rect?.height ? Math.ceil(rect.height) : 0;
     };
     parts.push(elementHeight(caption));
+    // v0.8.6 - 卡内标题行也算高度，不然标题会被图盖住或者把图挤出去。
+    parts.push(elementHeight(cardHead));
     // v0.8.3 - 入口行和常驻三键都删了，高度只剩图片、配文与状态行。
     parts.push(elementHeight(status));
     const visible = parts.filter(part => part > 0);
@@ -408,6 +412,11 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function setCardHeader(title) {
     if (!title) return;
+    // v0.8.6 - 卡内那行标题先上：宿主卡头可能重建后退回默认，自己画的不会丢。
+    if (cardHead && cardHead.textContent !== title) {
+      cardHead.textContent = title;
+      if (!imagePending) resize(true);
+    }
     // 记录到手先用已知信息推一次，图到位后再推一次校正晚到的配置名。
     // 两次内容一样就没必要重发：宿主外框会照原样再设一遍，白闪一下。
     if (submittedHeader && submittedHeader.title === title && submittedHeader.id === recordId
@@ -454,7 +463,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
     submittedHeader = { revision, title: currentHeader.title, id: recordId, session: boundSessionId, ticket };
     report('CHROME-SEND ' + recordId + chromeInstanceTag() + ' revision=' + revision);
     try {
-      Promise.resolve(hana.chrome.set({ revision, title: currentHeader.title, titleMode: 'show' }))
+      // v0.8.6 - 标题改由卡片自己画，宿主卡头不再显示文字（与清单里的 titleMode: hide 一致）：
+      // 宿主在卡片文档重建后会把卡头标题退回清单默认值，两边都显示就会
+      // 「对话内表情包」和自己那行标题并存。
+      Promise.resolve(hana.chrome.set({ revision, title: currentHeader.title, titleMode: 'hide' }))
         .then((receipt) => {
           if (!headerIsCurrent(ticket)) return;
           if (receipt?.ok !== true) {
@@ -1067,6 +1079,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
     if (caption) { caption.textContent = ''; caption.hidden = true; }
     resetChatState();
     if (status) { status.textContent = ''; status.dataset.retry = ''; }
+    if (cardHead) cardHead.textContent = '';
     if (!quiet) report('STAND-DOWN ' + recordId + ' | ' + note);
     // v0.8.5 - 静默收回也得留一条，同一实例同一种理由只记一次：
     // 否则「卡头在、里面空」在日志里一点痕迹都没有，只能靠猜。
@@ -1089,6 +1102,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       status.textContent = text || '这张图没加载出来，点一下重试';
       status.dataset.retry = '1';
     }
+    if (cardHead) cardHead.textContent = '';
     report('RETRY-STRIP ' + (recordId || '-'));
     try { hana.ui.resize({ width: targetWidth(), height: RETRY_STRIP_HEIGHT }); } catch { /* 上报失败也不拖累别的 */ }
   }
