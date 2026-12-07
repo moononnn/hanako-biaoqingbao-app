@@ -1,5 +1,30 @@
 # 自动测试
 
+## 2026-12-07 v0.9.0 验证记录（切窗回来图和标题都还在）
+
+### 数字
+- `node --test --test-concurrency=1 "tests/*.test.mjs"`：**761 项通过 / 0 失败 / 0 跳过**。
+- Python 三组纸飞机用例：`test_ball_target` / `test_ball_wait_state` / `test_ball_categories` 全部 OK。
+- 语法检查：183 个文件 0 错。
+- 最终包解包副本 release-tests：同一套 761 项 + Python 三组通过，双指纹自动登记。
+
+### 新增回归（`tests/ball-message-card-ui.test.mjs`）
+- 「切窗回来图被清掉、宿主同步没给会话身份：用已核对过的绑定把图取回来」：钉住「图被 `clearImage` 之后不能走保留旧图的短路」。
+- 「宿主说这个视图不活跃时不再续租，回来后重新认领」：钉住 `chromeLifecycleActive` 判据与租约自然过期后的接管。
+- 「框被压成 0 高时，页面还活着就自己把真实高度补报上去」：钉住 `HEIGHT-RECOVER` 与让位实例改走重新认领。
+- 「切回来时 iframe 还是 0 宽：尺寸回来后自己接住」：钉住 `window.resize` 作为恢复信号。
+- 改写的旧断言：`collapseSelf` 的最小高度由 0 改为 36；「宿主没给身份」由「干等」改为「先按记录自己的归属画」；卡头标题策略由卡内自绘改回 `chrome.set` + 投递时写死 `card.title`。
+- `tests/sticker-tool-card.test.mjs`：投递时会多一次 `agent:list`（拿伙伴名字写标题），断言由「只调 `session:list`」改为两条都在。
+
+### 实机
+- 切走对话再切回：配图卡与卡头标题都正常回来（旧版只剩一条标题）。
+- 新发配图：卡头标题为「某某 顺手配了张「某情绪」的表情包」，切窗后不变。
+- 同一轮连发第二张：`skipped / same_turn_limit`。
+
+### 未测
+- 全新安装、卸载重装、旧版本升级路径。
+- `hana.lifecycle` 不推送的宿主版本上的回退行为。
+
 ## 2026-11-28 发布前独立审包发现的回归：重识会摘掉已有场合锁（0.8.0）
 
 ### 问题
