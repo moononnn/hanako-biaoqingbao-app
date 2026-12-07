@@ -34,6 +34,8 @@ import { readAgentFits } from '../lib/agent-fit-notes.js';
 import { hasAdoptedUsage, scoreUsageMeaning } from '../lib/sticker-usage.js';
 import { verifyPick, buildCandidateList } from '../lib/pick-verify.js';
 import { isOccasionLocked, queryOccasionSet } from '../lib/occasion-gate.js';
+import { peekInjection } from '../lib/pseudo-tag.js';
+import { recordOutcome } from '../lib/emotion-probe.js';
 import { readExposureStats, recordSuccessfulExposure, rerankWithExploration } from '../lib/exposure.js';
 import {
   readGroupStore,
@@ -742,7 +744,7 @@ export const parameters = {
   properties: {
     emotion: {
       type: "string",
-      description: "你想表达的情绪或感受，一个词或短句。如：开心、委屈、心疼、想抱抱你、得意、无语、感动、治愈、吃瓜、撒娇、社死、emo"
+      description: "可选：你想表达的情绪或感受，一个词或短句。如：开心、委屈、心疼、想抱抱你、得意、无语、感动、治愈、吃瓜、撒娇、社死、emo。不填就用这一轮提醒里给出的候选；自己有更贴的词就直接填，不用照着抄。"
     },
     keywords: {
       type: "string",
@@ -761,12 +763,24 @@ export const parameters = {
       description: "可选：指定要发送的表情包 ID（精确匹配）。有 stickerId 时跳过情绪匹配，直接发指定图，但仍走偏好与冷却检查。配合 search_stickers 用：先搜出 id，再主动发想发的那张。传 emotion 只是为了兼容 schema 与偏好加载（vetoed/不喜欢仍生效）。"
     }
   },
-  required: ["emotion"]
+  required: []
 };
 
 export async function execute(input, ctx) {
-  const { emotion, exclude_ids = [], stickerId, keywords, scene, tone, intensity } = input || {};
-  if (!emotion) return reply({ ok: false, error: '请传入你想表达的情绪' });
+  const { exclude_ids = [], stickerId, keywords, scene, tone, intensity } = input || {};
+  // 2026-12-07 实验分支：emotion 从必填改成可选。
+  // 不填就用这一轮处境感知留下的候选（记录在伪标记里）；想自己填就覆盖。
+  // 理由：让辅助模型替下一个说话的人选词，天花板就在那儿；选词权应该在开口的人手里。
+  let emotion = sanitizeTag(input?.emotion || '', 30);
+  let emotionFrom = emotion ? 'model' : '';
+  if (!emotion) {
+    try {
+      const rec = peekInjection(ctx?.sessionPath);
+      const lean = Array.isArray(rec?.lean) ? rec.lean.filter(Boolean) : [];
+      if (lean[0]) { emotion = sanitizeTag(lean[0], 30); emotionFrom = 'lean'; }
+    } catch { /* 读不到就走下面报错 */ }
+  }
+  if (!emotion) return reply({ ok: false, error: '请传入你想表达的情绪（这一轮没有候选，得自己给一个）' });
   const t0 = Date.now();
   const lap = (label) => probeTiming(`${label} +${Date.now() - t0}ms`);
   lap('start');
@@ -1008,6 +1022,13 @@ export async function execute(input, ctx) {
   await logDecision(emotion, best.id, ctx, { exploration: best._explorationKind || null });
   markAgentStickerCooldown(agentId);
   lap('decided');
+  // 探针：这一轮的结局。emotionFrom 分得清「模型自己给的词」和「照抄候选」，
+  // 采纳率、自选率、候选命中率都能从这条算出来。
+  recordOutcome({
+    sessionKey: ctx?.sessionPath, agentId, kind: 'express',
+    emotion, emotionFrom, stickerId: best.id,
+    score: typeof best._score === 'number' ? Math.round(best._score * 100) / 100 : null,
+  });
 
   if (stageSuccess && mediaItem) {
     // 当前公开 ToolContext 没有宿主版本字段，只读取 Hana 本机 server-info。
