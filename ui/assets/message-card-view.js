@@ -1054,8 +1054,11 @@ export function mountMessageCard({ showCaption = false } = {}) {
     }, wait);
   }
 
-  // 让位：内容全部收掉，框报成 0 高，不在聊天流里留一个空壳。
-  // quiet=true 时不记现场日志 —— 等待期反复收放自己，那种记录只会污染排障日志。
+  // 让位：内容全部收掉，不在聊天流里留一个空壳。
+  // v0.8.6 - 但高度不能再报 0：宿主看到 0 高会把这整张卡的 iframe 回收掉，
+  // 卡头留着、页面没了，之后身份再来也没人取图（2026-12-07 现场：切窗回来只剩一条标题）。
+  // 给一个最小占位高，页面就能一直活着。
+  const COLLAPSED_HEIGHT = 36;
   const standDownReported = new Set();
   function collapseSelf(note, quiet = false) {
     stoodDown = true;
@@ -1068,14 +1071,14 @@ export function mountMessageCard({ showCaption = false } = {}) {
     // v0.8.5 - 静默收回也得留一条，同一实例同一种理由只记一次：
     // 否则「卡头在、里面空」在日志里一点痕迹都没有，只能靠猜。
     else if (!standDownReported.has(note)) { standDownReported.add(note); report('STAND-DOWN-QUIET ' + recordId + ' | ' + note); }
-    try { hana.ui.resize({ width: targetWidth(), height: 0 }); } catch { /* 收不起来也不拖累别的 */ }
+    try { hana.ui.resize({ width: targetWidth(), height: COLLAPSED_HEIGHT }); } catch { /* 收不起来也不拖累别的 */ }
   }
 
   // v0.8.4 - 等不到编号/记录、又不再继续轮询时，别再把自己收成 0 高：
   // 宿主的卡头照旧画着，而里面一片白，用户既看不到图也无处可点。
   // 留一条可点的重试条，点一下就重新走认领。高度写死，不靠量 DOM：
   // 这条条自己就是给宿主占位的信号，量出来多少都不该影响它。
-  const RETRY_STRIP_HEIGHT = 36;
+  const RETRY_STRIP_HEIGHT = COLLAPSED_HEIGHT;
   function showRetryPlaceholder(text) {
     stoodDown = false;
     invalidateHeader();
@@ -1133,13 +1136,11 @@ export function mountMessageCard({ showCaption = false } = {}) {
     if (candidates.length && !incomingSession) {
       const sameRecord = Boolean(recordId) && Boolean(boundSessionId) && candidates.includes(recordId);
       if (sameRecord && pictureVisible) { restoreCardHeader(); resize(true); return; }
-      if (!sameRecord) {
-        if (reviveTries === 0) report('WAIT-OWNER ' + candidates[0] + ' context=' + (context ? 'present' : 'null')
-          + ' slot=' + String(hana.lifecycle?.getSnapshot?.()?.slot || '') );
-        collapseSelf('等待宿主确认图卡归属', true);
-        scheduleRevive();
-        return;
-      }
+      // v0.8.6 - 宿主这一拍不给会话身份时不再干等：记录自己就带着归属（id 由会话+请求算出），
+      // 先把图画出来。宿主随后如果给出一个不同的会话身份，下面那句 result.data.sessionId !== sessionId
+      // 会把这张卡收回去，跨会话误挂依然拦得住。
+      if (reviveTries === 0) report('NO-OWNER-DRAW ' + candidates[0] + ' context=' + (context ? 'present' : 'null')
+        + ' slot=' + String(hana.lifecycle?.getSnapshot?.()?.slot || '') );
     }
     if (!candidates.length) {
       // 等编号是常态（前 12 秒宿主一直在补身份），现场只记前段那几次。
@@ -1218,7 +1219,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
       recordId = result.data.id;
       const query = '?id=' + encodeURIComponent(recordId);
       // v0.8.4 - 宿主身份迟到时用自己核对过的绑定兜底：这张卡之前已经按它取到过图。
-      const sessionId = incomingSession || boundSessionId;
+      // v0.8.6 - 两者都没有时用记录自己的会话编号：宿主这一拍不给身份，不代表这张卡没有归属。
+      const sessionId = incomingSession || boundSessionId || String(result.data.sessionId || '');
       if (!sessionId) throw new Error('这张图片卡没有所属对话，请从原对话打开');
       if (result.data.sessionId !== sessionId) throw new Error('图片记录不属于这段对话');
       boundSessionId = sessionId;

@@ -114,18 +114,20 @@ function response(id, text = '', sessionId = 'session-one', extra = {}) {
   };
 }
 
-test('工具图卡先有业务编号而宿主上下文迟到：等归属后再读图，不空指针或跨会话读取', async () => {
+test('工具图卡先有业务编号而宿主上下文迟到：先按记录自己的归属画出来，不空指针', async () => {
   const state = ui(null, () => response(idA, '', 'session-one', { sender: 'partner' }),
     '?recordId=' + idA, { width: 314, height: 51 }, '/paper-plane-message.html', () => 0);
   await settle();
-  assert.equal(state.calls.length, 0, '没有宿主归属时不先认领业务记录');
   assert.doesNotMatch(state.elements.status.textContent, /null|embeddedSessionId/);
+  // v0.8.6：宿主不给会话身份时不再干等。记录 id 由会话+请求算出，自己就带着归属；
+  // 先把图画出来，宿主随后给了不同的会话身份，下面跨会话那条分支照样会把它收回去。
+  assert.equal(state.elements.image.hidden, false, '没有宿主身份也要按记录归属画出图');
+  assert.equal(state.calls.some(call => call.route.startsWith('/api/paper-plane-message?id=' + idA)), true);
   const context = { cardInstanceId: idB, embeddedSessionId: 'session-one' };
   state.setContext(context);
   state.change(context);
   await settle();
-  assert.equal(state.elements.image.hidden, false);
-  assert.equal(state.calls.some(call => call.route.startsWith('/api/paper-plane-message?id=' + idA)), true);
+  assert.equal(state.elements.image.hidden, false, '宿主身份到齐后仍然正常显示');
 });
 
 test('工具图卡 query 常驻时明确跨会话先收图，不认领旧记录；归属回到原会话可恢复', async () => {
@@ -243,7 +245,8 @@ test('visible claim is renewed beyond TTL; another surface stands down and canno
   assert.equal(first.elements.image.hidden, false);
   assert.equal(second.elements.image.hidden, true);
   assert.ok(second.debugNotes.some(note => note.startsWith('STAND-DOWN ')));
-  assert.ok(second.resizeRequests.some(size => size.height === 0));
+  assert.ok(second.resizeRequests.some(size => size.height === 36),
+    '让位时留最小占位高，不报 0（报 0 宿主会把 iframe 回收，卡头留着页面没了）');
   assert.equal(second.calls.some(call => call.route.startsWith('/api/paper-plane-message/image')), false);
   // 持有者变为零宽，不再续期；超过租约后让位者能接管，不会永久隐藏。
   first.viewport.innerWidth = 0;
@@ -341,8 +344,8 @@ test('an identity that never arrives: keep waiting past 12s, then stop reporting
   assert.ok(fired >= 20, '耐心从 12 秒拉到 20 次左右才停（' + fired + ' 次触发）');
   assert.ok(misses <= 9 && revives <= 9,
     `慢速段不再刷现场日志（MISS ${misses} 条，REVIVE ${revives} 条）`);
-  assert.ok(state.resizeRequests.some(size => size.height === 0),
-    '前段撑不住时先收起来安静等，不在聊天流里留「正在读取…」空壳');
+  assert.ok(state.resizeRequests.some(size => size.height === 36),
+    '前段撑不住时先收成最小占位条安静等，不报 0 高（报 0 会被宿主回收 iframe）');
   assert.match(state.elements.status.textContent, /点一下重试/, '放弃轮询后要把状态说清楚');
   assert.equal(state.elements.status.dataset.retry, '1', '重试条可点');
   assert.ok(state.resizeRequests[state.resizeRequests.length - 1].height > 0,
