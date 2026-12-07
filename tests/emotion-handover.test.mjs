@@ -117,8 +117,13 @@ test('探针：文件不存在时给空表，不抛', () => {
   assert.equal(s.adoptRate, 0);
 });
 
-test('影子对照：默认关着，不让埋探针变成多花额度', () => {
-  // 默认（没设环境变量）一定不采样，无论随机数是多少。
-  assert.equal(shouldSampleShadow(() => 0), false);
-  assert.equal(shouldSampleShadow(() => 0.999), false);
+test('影子对照：没开就一轮都不跑，不把埋探针变成多花额度', () => {
+  assert.equal(shouldSampleShadow(() => 0, 0), false);
+  assert.equal(shouldSampleShadow(() => 0.999, 0), false);
+});
+
+test('影子对照：开了之后是概率采样，不是恒开', () => {
+  assert.equal(shouldSampleShadow(() => 0, 0.5), true);
+  assert.equal(shouldSampleShadow(() => 0.9, 0.5), false);
+  assert.equal(shouldSampleShadow(() => 0.9, 1), true);
 });
