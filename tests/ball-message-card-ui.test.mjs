@@ -342,7 +342,46 @@ test('an identity that never arrives: keep waiting past 12s, then stop reporting
   assert.ok(misses <= 9 && revives <= 9,
     `慢速段不再刷现场日志（MISS ${misses} 条，REVIVE ${revives} 条）`);
   assert.ok(state.resizeRequests.some(size => size.height === 0),
-    '等不到编号时把自己收成 0 高，不在聊天流里留「正在读取…」空壳');
+    '前段撑不住时先收起来安静等，不在聊天流里留「正在读取…」空壳');
+  assert.match(state.elements.status.textContent, /点一下重试/, '放弃轮询后要把状态说清楚');
+  assert.equal(state.elements.status.dataset.retry, '1', '重试条可点');
+  assert.ok(state.resizeRequests[state.resizeRequests.length - 1].height > 0,
+    '最后不能停在 0 高：卡头还在、里面一片白，用户看到的就是一张空卡');
+});
+
+// v0.8.4 - 玥儿实机反馈：切到别的对话再切回来，卡头还在、里面一片白。
+// 路径：隐藏时把图收掉，回来时宿主这一拍还没给会话身份，旧代码走「保留旧图」的短路直接返回，
+// 图就再也不取了。现在同一条已核对归属的记录允许用自己的绑定继续取。
+test('切窗回来图被清掉、宿主同步没给会话身份：用已核对过的绑定把图取回来', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA),
+    '?recordId=' + idA);
+  await settle();
+  assert.equal(state.elements.image.hidden, false);
+  state.visibilityChange(true);
+  assert.equal(state.elements.image.hidden, true, '隐藏时把图收掉，旧持有者不能凭缓存直接重画');
+  state.setContext({});
+  state.visibilityChange(false);
+  await settle();
+  assert.equal(state.elements.image.hidden, false, '图必须重新取回来，不能停在一张空壳上');
+  assert.equal(state.elements.status.textContent, '');
+});
+
+// v0.8.4 - 看不见的旧实例如果一直续租，可见的新实例就只能永远让位（卡头在、图空白）。
+test('宿主说这个视图不活跃时不再续租，回来后重新认领', async () => {
+  const intervals = claimIntervals();
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA),
+    '', { width: 314, height: 51 }, '/_surface/owner/paper-plane-message.html', null, intervals);
+  await settle();
+  const claims = () => state.calls.filter(call => call.route.startsWith('/api/paper-plane-message?id=')).length;
+  const before = claims();
+  state.lifecycleChange({ visible: false, active: false });
+  await intervals.tick();
+  await settle();
+  assert.equal(claims(), before, '不活跃时不再续租，让 6 秒租约自然过期给可见实例');
+  state.lifecycleChange({ visible: true, active: true });
+  await intervals.tick();
+  await settle();
+  assert.ok(claims() > before, '回到可见后重新认领');
 });
 
 // 2026-10-11 现场数据：五天 414 个卡片实例，399 个都在最初几秒拿到编号，15 个一直没拿到。

@@ -963,6 +963,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
   // 隐藏/零宽的实例不续期；任何旧回包都不能收起后来绑定的新卡片。
   async function checkClaim() {
     if (claimBusy || document.hidden || !window.innerWidth || !recordId || !boundSessionId || !claimContext) return;
+    // v0.8.4 - 宿主说这个视图不可见/不活跃时不再续租：
+    // 看不见的旧实例一直续租，可见的新实例就只能永远让位（卡头在、图空白）。
+    // 不主动释放，让 6 秒租约自然过期，误判的情况能自己长回来。
+    if (!chromeLifecycleActive) return;
     if (!stoodDown && image.hidden) return;
     const liveContext = hana.surface.getContext();
     const liveSession = liveContext?.embeddedSessionId || liveContext?.originSessionId || '';
@@ -1025,9 +1029,28 @@ export function mountMessageCard({ showCaption = false } = {}) {
     clearImage();
     if (caption) { caption.textContent = ''; caption.hidden = true; }
     resetChatState();
-    if (status) status.textContent = '';
+    if (status) { status.textContent = ''; status.dataset.retry = ''; }
     if (!quiet) report('STAND-DOWN ' + recordId + ' | ' + note);
     try { hana.ui.resize({ width: targetWidth(), height: 0 }); } catch { /* 收不起来也不拖累别的 */ }
+  }
+
+  // v0.8.4 - 等不到编号/记录、又不再继续轮询时，别再把自己收成 0 高：
+  // 宿主的卡头照旧画着，而里面一片白，用户既看不到图也无处可点。
+  // 留一条可点的重试条，点一下就重新走认领。高度写死，不靠量 DOM：
+  // 这条条自己就是给宿主占位的信号，量出来多少都不该影响它。
+  const RETRY_STRIP_HEIGHT = 36;
+  function showRetryPlaceholder(text) {
+    stoodDown = false;
+    invalidateHeader();
+    clearImage();
+    if (caption) { caption.textContent = ''; caption.hidden = true; }
+    resetChatState();
+    if (status) {
+      status.textContent = text || '这张图没加载出来，点一下重试';
+      status.dataset.retry = '1';
+    }
+    report('RETRY-STRIP ' + (recordId || '-'));
+    try { hana.ui.resize({ width: targetWidth(), height: RETRY_STRIP_HEIGHT }); } catch { /* 上报失败也不拖累别的 */ }
   }
 
   // 等宿主递身份的耐心分两段（2026-10-11 现场数据改的）：
@@ -1057,6 +1080,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
     await configReady;
     const candidates = candidateIds(context);
     const incomingSession = context?.embeddedSessionId || context?.originSessionId || '';
+    // v0.8.4 - 切窗回来时 resumeClaim 会先 clearImage 再 load（旧持有者不能凭缓存直接重画）。
+    // 那之后「图还在」就不能再当成已加载的证明：短路返回会让这张卡永远空着，
+    // 卡头还在、里面一片白。所以凡是保留旧图的短路，都先问一句图真在不在。
+    const pictureVisible = Boolean(imageUrl) && Boolean(image) && image.hidden === false;
     // 同一业务编号不能让短路绕过明确跨会话的归属变化；保留原归属供切回恢复。
     if (incomingSession && boundSessionId && incomingSession !== boundSessionId && candidates[0] === recordId) {
       generation++; binding = '';
@@ -1064,50 +1091,65 @@ export function mountMessageCard({ showCaption = false } = {}) {
       return;
     }
     // 工具路由先有业务编号，宿主的已验证归属可能晚到；不能凭 URL 先认领或取图。
+    // 例外：同一条已经核对过归属的记录、图又被清掉了（切窗回来），就用自己的绑定继续取，
+    // 别在这儿干等宿主补一个它可能根本不补的会话身份。
     if (candidates.length && !incomingSession) {
-      if (recordId && boundSessionId && candidates.includes(recordId)) { restoreCardHeader(); resize(true); return; }
-      if (reviveTries === 0) report('WAIT-OWNER ' + candidates[0] + ' context=' + (context ? 'present' : 'null')
-        + ' slot=' + String(hana.lifecycle?.getSnapshot?.()?.slot || '') );
-      collapseSelf('等待宿主确认图卡归属', true);
-      scheduleRevive();
-      return;
+      const sameRecord = Boolean(recordId) && Boolean(boundSessionId) && candidates.includes(recordId);
+      if (sameRecord && pictureVisible) { restoreCardHeader(); resize(true); return; }
+      if (!sameRecord) {
+        if (reviveTries === 0) report('WAIT-OWNER ' + candidates[0] + ' context=' + (context ? 'present' : 'null')
+          + ' slot=' + String(hana.lifecycle?.getSnapshot?.()?.slot || '') );
+        collapseSelf('等待宿主确认图卡归属', true);
+        scheduleRevive();
+        return;
+      }
     }
     if (!candidates.length) {
       // 等编号是常态（前 12 秒宿主一直在补身份），现场只记前段那几次。
       if (reviveTries <= REVIVE_FAST_TRIES) report(describeContext(context, candidates, 'MISS'));
       // v0.1.20 - 宿主会在卡片已经显示图片之后又推一个空上下文（编号、会话、槽位全空），
       // 从前那样会把已经载入的图直接抹掉，表现就是「图一闪而过变成一句提示」。
-      if (recordId && (!incomingSession || incomingSession === boundSessionId)) { restoreCardHeader(); resize(true); return; }
-      generation++; binding = ''; recordId = ''; boundSessionId = '';
-      chatStickerId = '';
-      resetChatState();
-      clearImage();
-      if (caption) caption.textContent = '';
-      // 宿主给得出上下文却没给编号，和它什么都还没给，是两回事。
-      if (context) {
-        clearTimeout(reviveTimer);
-        status.textContent = '这张图暂时认不出来，切到别的对话再切回来就好';
-      } else if (reviveTries >= REVIVE_MAX_TRIES) {
-        // v0.1.32 - 实测“重新装载 App”对这张卡反而更糟（重载会让卡片丢身份，要等宿主重新挂），
-        // 真正管用的动作是让卡片重新挂一次：切走对话再切回来。
-        status.textContent = '这张图暂时拿不到，切到别的对话再切回来就好';
-      } else if (reviveTries >= REVIVE_FAST_TRIES) {
-        // v0.1.42 - 撑过头一段还没等到身份：别在聊天流里留一行「正在读取…」的空壳
-        // （一段对话十几张图就成一排看着像坏消息的小字）。把自己收成 0 高安静等，
-        // 编号一到就自己长出来 —— 宁可晚点看见，也别一直占着位置。
-        collapseSelf('还没等到编号，先收起来', true);
-        scheduleRevive();
-        return;
-      } else {
-        status.textContent = '正在读取这张图片…';
-        scheduleRevive();
+      if (recordId && (!incomingSession || incomingSession === boundSessionId)) {
+        // v0.8.4 - 图被清掉了（切窗回来）就拿已核对过的绑定重新取一次，别停在一张空壳上。
+        if (!pictureVisible && boundSessionId) candidates.push(recordId);
+        else { restoreCardHeader(); resize(true); return; }
       }
-      resize(true);
-      return;
+      if (!candidates.length) {
+        generation++; binding = ''; recordId = ''; boundSessionId = '';
+        chatStickerId = '';
+        resetChatState();
+        clearImage();
+        if (caption) caption.textContent = '';
+        // 宿主给得出上下文却没给编号，和它什么都还没给，是两回事。
+        if (context) {
+          clearTimeout(reviveTimer);
+          status.textContent = '这张图暂时认不出来，切到别的对话再切回来就好';
+        } else if (reviveTries >= REVIVE_MAX_TRIES) {
+          // v0.1.32 - 实测“重新装载 App”对这张卡反而更糟（重载会让卡片丢身份，要等宿主重新挂），
+          // 真正管用的动作是让卡片重新挂一次：切走对话再切回来。
+          // v0.8.4 - 等到没辙时不再收成 0 高（那样卡头还在、里面全白，也点不了），
+          // 留一条可点的重试条，至少能自己救回来。
+          showRetryPlaceholder('这张图没加载出来，点一下重试');
+          return;
+        } else if (reviveTries >= REVIVE_FAST_TRIES) {
+          // v0.1.42 - 撑过头一段还没等到身份：别在聊天流里留一行「正在读取…」的空壳
+          // （一段对话十几张图就成一排看着像坏消息的小字）。把自己收成 0 高安静等，
+          // 编号一到就自己长出来 —— 宁可晚点看见，也别一直占着位置。
+          collapseSelf('还没等到编号，先收起来', true);
+          scheduleRevive();
+          return;
+        } else {
+          status.textContent = '正在读取这张图片…';
+          scheduleRevive();
+        }
+        resize(true);
+        return;
+      }
     }
     const id = candidates[0];
     // 同一张卡重新出现在视图里（切走再切回来）：尺寸重新上报一次，别的都不动。
-    if (binding === id) { restoreCardHeader(); resize(true); return; }
+    // 前提还是图在：binding 相同但图被清过，就得重新取一次。
+    if (binding === id && pictureVisible) { restoreCardHeader(); resize(true); return; }
     // v0.7.9 - 宿主会重推一次上下文（换编号、补归属），这时卡上如果已经有图，
     // 先把图抹掉再重拉，用户就会看到「图一闪就没了 → 正在读取 → 宿主大框 → 图又回来」。
     // 旧图先留着，新图到位再替；标题同理，别先清空。
@@ -1138,7 +1180,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
       if (!result) throw new Error('这条图片记录已不可用');
       recordId = result.data.id;
       const query = '?id=' + encodeURIComponent(recordId);
-      const sessionId = context.embeddedSessionId || context.originSessionId;
+      // v0.8.4 - 宿主身份迟到时用自己核对过的绑定兜底：这张卡之前已经按它取到过图。
+      const sessionId = incomingSession || boundSessionId;
       if (!sessionId) throw new Error('这张图片卡没有所属对话，请从原对话打开');
       if (result.data.sessionId !== sessionId) throw new Error('图片记录不属于这段对话');
       boundSessionId = sessionId;
@@ -1180,6 +1223,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       clearTimeout(reviveTimer);
       reviveTries = 0;
       status.textContent = '';
+      status.dataset.retry = '';
       // v0.1.30 - 这张卡可能还留着上次没聊完的账，拉回来接上（没有记录不是错误）
       try {
         const logResponse = await hana.api.fetch('/api/message-card/chat?id=' + encodeURIComponent(recordId));
@@ -1274,6 +1318,14 @@ export function mountMessageCard({ showCaption = false } = {}) {
   }
 
   image?.addEventListener('contextmenu', openContextMenu);
+  // v0.8.4 - 重试条上的唯一操作：点一下重新走认领与取图。
+  status?.addEventListener('click', () => {
+    if (status.dataset.retry !== '1') return;
+    status.dataset.retry = '';
+    status.textContent = '正在读取这张图片…';
+    reviveTries = 0;
+    resumeClaim();
+  });
   ctxPos?.addEventListener('click', () => { closeContextMenu(); sendFeedback('image'); });
   ctxFit?.addEventListener('click', () => { closeContextMenu(); sendFeedback('context'); });
   ctxNeg?.addEventListener('click', () => { closeContextMenu(); sendFeedback('negative'); });
@@ -1348,6 +1400,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
       pauseHeader();
       if (currentHeader) report('CHROME-PAUSE ' + recordId + chromeInstanceTag());
     } else {
+      // v0.8.4 - 切窗口回来时，若图已被清掉（旧持有者不能凭缓存重画），先把图重新认一遍再补标题；
+      // 图还在就只补标题，不重复取一遍。
+      const hasPicture = Boolean(imageUrl) && Boolean(image) && image.hidden === false;
+      if (!hasPicture) resumeClaim();
       restoreCardHeader();
     }
   });
