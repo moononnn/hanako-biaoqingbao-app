@@ -84,7 +84,9 @@ test('工具卡准备保留图片、会话、伙伴与情绪，宿主身份和�
   assert.equal(stored.stickerId, sticker.id);
   assert.equal(stored.text, '测试图');
   assert.equal(fs.readdirSync(path.join(dataDir, 'ball-message-cards', 'images')).length > 0, true);
-  assert.deepEqual(calls, ['session:list']);
+  // v0.8.7 - 卡头标题需要伙伴名字，发图前会先拉一次宿主名单（1.5 秒节流）。
+  assert.ok(calls.includes('session:list'), '要拿会话编号');
+  assert.ok(calls.includes('agent:list'), '要拿伙伴名字写标题');
 });
 
 test('同图在两次工具调用中独立记录，不争抢同一业务记录的显示租约', async () => {
