@@ -149,6 +149,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
   let claimContext = null;
   let claimToken = null;
   let stoodDown = false;
+  // v0.8.5 - 框被收成 0 高时的自愈节奏（见 checkClaim）。
+  let lastHeightRecover = 0;
   let config = { ...DEFAULT_CONFIG };
   // v0.1.29 - 内联聊天的状态。聊天不落盘：卡片被宿主重放（切窗口回来）时回到三键状态，
   // 聊天记录本来就在服务端会话里，收起或过期后重开会话，不假装还记得。
@@ -967,6 +969,19 @@ export function mountMessageCard({ showCaption = false } = {}) {
     // 看不见的旧实例一直续租，可见的新实例就只能永远让位（卡头在、图空白）。
     // 不主动释放，让 6 秒租约自然过期，误判的情况能自己长回来。
     if (!chromeLifecycleActive) return;
+    // v0.8.5 - 宿主会把已经画好的卡收成 0 高（重挂、虚拟化回收、同一条消息挂两个实例之后的收尾）。
+    // 页面还活着的话，每轮顺手把真实高度再报一次；不复这一手，图就被埋在一个看不见的 0 高框里。
+    // 10 秒内只补一次，不跟宿主拉扯。
+    if (window.innerHeight < 24) {
+      const now = Date.now();
+      if (now - lastHeightRecover > 10000) {
+        lastHeightRecover = now;
+        report('HEIGHT-RECOVER ' + (recordId || '-') + ' ih=' + Number(window.innerHeight || 0)
+          + (stoodDown ? ' stood-down' : ''));
+        // 已经让位的实例报尺寸会被 resize 里的 stoodDown 拦住，只能重新走一次认领。
+        if (stoodDown) resumeClaim(); else resize(true);
+      }
+    }
     if (!stoodDown && image.hidden) return;
     const liveContext = hana.surface.getContext();
     const liveSession = liveContext?.embeddedSessionId || liveContext?.originSessionId || '';
@@ -1007,7 +1022,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function resumeClaim() {
     startClaimChecks();
-    if (document.hidden || !window.innerWidth) return;
+    if (document.hidden || !window.innerWidth) { scheduleResumeRetry(); return; }
+    resumeRetries = 0;
+    clearTimeout(resumeRetryTimer);
     // 恢复可见前先认领，不能直接走 binding 相同的尺寸短路。
     // 宿主身份迟到时复用已经核对过归属的旧上下文；明确换了会话则绝不回退。
     const context = hana.surface.getContext();
@@ -1021,8 +1038,25 @@ export function mountMessageCard({ showCaption = false } = {}) {
     load(restore);
   }
 
+  // v0.8.5 - 切回来那一刻，iframe 常常还是 0 宽或隐藏状态（现场日志里 vw=0、vh=30 都见过）。
+  // 从前这里直接 return：宿主不会为「已经可见」再推一次事件，于是图被清掉后就再没人来取，
+  // 卡头挂着、里面一片白。现在改成自己等一等等到视口有尺寸。
+  let resumeRetryTimer = null;
+  let resumeRetries = 0;
+  function scheduleResumeRetry() {
+    clearTimeout(resumeRetryTimer);
+    if (resumeRetries >= 8) return;
+    const wait = resumeRetries < 4 ? 200 : 800;
+    resumeRetries++;
+    resumeRetryTimer = setTimeout(() => {
+      if (document.hidden || !window.innerWidth) { scheduleResumeRetry(); return; }
+      resumeClaim();
+    }, wait);
+  }
+
   // 让位：内容全部收掉，框报成 0 高，不在聊天流里留一个空壳。
   // quiet=true 时不记现场日志 —— 等待期反复收放自己，那种记录只会污染排障日志。
+  const standDownReported = new Set();
   function collapseSelf(note, quiet = false) {
     stoodDown = true;
     invalidateHeader();
@@ -1031,6 +1065,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
     resetChatState();
     if (status) { status.textContent = ''; status.dataset.retry = ''; }
     if (!quiet) report('STAND-DOWN ' + recordId + ' | ' + note);
+    // v0.8.5 - 静默收回也得留一条，同一实例同一种理由只记一次：
+    // 否则「卡头在、里面空」在日志里一点痕迹都没有，只能靠猜。
+    else if (!standDownReported.has(note)) { standDownReported.add(note); report('STAND-DOWN-QUIET ' + recordId + ' | ' + note); }
     try { hana.ui.resize({ width: targetWidth(), height: 0 }); } catch { /* 收不起来也不拖累别的 */ }
   }
 
@@ -1340,6 +1377,19 @@ export function mountMessageCard({ showCaption = false } = {}) {
   window.addEventListener('keydown', (event) => { if (event?.key === 'Escape') closeContextMenu(); });
   document.addEventListener('wheel', closeContextMenu, { passive: true });
   window.addEventListener('resize', closeContextMenu);
+  // v0.8.5 - 宿主把 iframe 从 0 宽拉回聊天列时只会改尺寸，不会补推上下文：
+  // 这里自己接一手，看到「该有图却没图」就重认一次。1500ms 节流，免得改窗口时连续重取。
+  let lastViewportRecover = 0;
+  window.addEventListener('resize', () => {
+    if (document.hidden || !window.innerWidth) return;
+    const hasPicture = Boolean(imageUrl) && Boolean(image) && image.hidden === false;
+    if (hasPicture || imagePending) return;
+    const now = Date.now();
+    if (now - lastViewportRecover < 1500) return;
+    lastViewportRecover = now;
+    report('VIEWPORT-RECOVER ' + (recordId || '-'));
+    resumeClaim();
+  });
 
   // v0.8.3 - 内联聊天的入口：收、发、回车发；「开」在右键菜单里。
   chatCollapse?.addEventListener('click', () => closeChat());
@@ -1409,6 +1459,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
   });
   hana.surface.onContextChanged(load);
   hana.ready();
+  // v0.8.5 - 页面每次起来留一条：切窗回来到底是重开了页面，还是页面根本没动过，
+  // 以前分不出来，日志里两种都长得像“没有记录”。
+  report(describeContext(hana.surface.getContext(), candidateIds(hana.surface.getContext()), 'BOOT'));
   startClaimChecks();
   load(hana.surface.getContext());
   window.addEventListener('pagehide', () => {

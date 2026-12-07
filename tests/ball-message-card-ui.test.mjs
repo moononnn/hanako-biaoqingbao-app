@@ -384,6 +384,46 @@ test('宿主说这个视图不活跃时不再续租，回来后重新认领', as
   assert.ok(claims() > before, '回到可见后重新认领');
 });
 
+// v0.8.5 - 宿主把卡压成 0 高（重挂、虚拟化回收、两个实例收尾）时页面还活着，
+// 但如果没人再报尺寸，图就一直埋在一个看不见的框里。
+test('框被压成 0 高时，页面还活着就自己把真实高度补报上去', async () => {
+  const intervals = claimIntervals();
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA),
+    '', { width: 314, height: 316 }, '/_surface/owner/paper-plane-message.html', null, intervals);
+  await settle();
+  state.elements.image.naturalWidth = 600;
+  state.elements.image.naturalHeight = 400;
+  state.elements.image.events.load();
+  await settle();
+  const before = state.resizeRequests.length;
+  state.viewport.innerHeight = 0;
+  await intervals.tick();
+  await settle();
+  assert.ok(state.resizeRequests.length > before, '被压成 0 高要补报真实高度');
+  assert.ok(state.debugNotes.some(note => note.startsWith('HEIGHT-RECOVER')), '补报要留痕，下次还得靠它定位');
+});
+
+// v0.8.5 - 切回来那一刻 iframe 常还是 0 宽，只靠 visibility/pageshow 会错过。
+// 宿主把 iframe 拉回聊天列只会改尺寸，所以尺寸变化也得算一个恢复信号。
+test('切回来时 iframe 还是 0 宽：尺寸回来后自己接住', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA), '?recordId=' + idA);
+  await settle();
+  assert.equal(state.elements.image.hidden, false);
+  state.elements.image.events.load();   // 浏览器环境由 load 清掉「加载中」
+  await settle();
+  state.visibilityChange(true);
+  assert.equal(state.elements.image.hidden, true, '隐藏时把图收掉，旧的不能凭缓存直接重画');
+  state.viewport.innerWidth = 0;
+  state.visibilityChange(false);        // 这一拍宿主还没把框还回来
+  await settle();
+  const before = state.calls.length;
+  state.viewport.innerWidth = 314;
+  state.windowEvent('resize');          // 宿主只改尺寸，不补推上下文
+  await settle();
+  assert.ok(state.calls.length > before, '尺寸回来要真的去取一次图');
+  assert.equal(state.elements.image.hidden, false, '接不住就又是一张空壳');
+});
+
 // 2026-10-11 现场数据：五天 414 个卡片实例，399 个都在最初几秒拿到编号，15 个一直没拿到。
 // 早先只有 8 次 × 1.5 秒的耐心，机器卡一下就彻底放弃；现在撑过前段转慢速。
 test('waiting for an identity is a two-stage patience, not a fixed 12 seconds', () => {
