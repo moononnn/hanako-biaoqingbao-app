@@ -256,8 +256,6 @@ export function mountMessageCard({ showCaption = false } = {}) {
       return rect?.height ? Math.ceil(rect.height) : 0;
     };
     parts.push(elementHeight(caption));
-    // v0.8.6 - 卡内标题行也算高度，不然标题会被图盖住或者把图挤出去。
-    parts.push(elementHeight(cardHead));
     // v0.8.3 - 入口行和常驻三键都删了，高度只剩图片、配文与状态行。
     parts.push(elementHeight(status));
     const visible = parts.filter(part => part > 0);
@@ -412,11 +410,6 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function setCardHeader(title) {
     if (!title) return;
-    // v0.8.6 - 卡内那行标题先上：宿主卡头可能重建后退回默认，自己画的不会丢。
-    if (cardHead && cardHead.textContent !== title) {
-      cardHead.textContent = title;
-      if (!imagePending) resize(true);
-    }
     // 记录到手先用已知信息推一次，图到位后再推一次校正晚到的配置名。
     // 两次内容一样就没必要重发：宿主外框会照原样再设一遍，白闪一下。
     if (submittedHeader && submittedHeader.title === title && submittedHeader.id === recordId
@@ -463,10 +456,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
     submittedHeader = { revision, title: currentHeader.title, id: recordId, session: boundSessionId, ticket };
     report('CHROME-SEND ' + recordId + chromeInstanceTag() + ' revision=' + revision);
     try {
-      // v0.8.6 - 标题改由卡片自己画，宿主卡头不再显示文字（与清单里的 titleMode: hide 一致）：
-      // 宿主在卡片文档重建后会把卡头标题退回清单默认值，两边都显示就会
-      // 「对话内表情包」和自己那行标题并存。
-      Promise.resolve(hana.chrome.set({ revision, title: currentHeader.title, titleMode: 'hide' }))
+      // v0.8.7 - 标题回到卡头。投递时已经把真实标题写进 card.title，
+      // 重建后宿主回落的也是那句话；这里再显式 show，并补一次同样的文字。
+      Promise.resolve(hana.chrome.set({ revision, title: currentHeader.title, titleMode: 'show' }))
         .then((receipt) => {
           if (!headerIsCurrent(ticket)) return;
           if (receipt?.ok !== true) {
