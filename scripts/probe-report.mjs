@@ -32,7 +32,16 @@ console.log(`模型自己给的词  ${s.emotionFromModel}`);
 console.log(`照抄候选        ${s.emotionFromLean}`);
 console.log('');
 console.log(`影子对照        ${s.shadow} 次，与新版重合 ${s.shadowSameRate}%`);
-console.log('  （要开影子对照：环境变量 BIAOQINGBAO_SHADOW_RATE=0.5 再重载应用）');
+console.log('  （要开影子对照：DATA_DIR/shadow-rate.txt 里写 0.5 再重载应用）');
+if (s.attention) {
+  const rate = (n) => (s.attInjected ? Math.round((n / s.attInjected) * 1000) / 10 : 0);
+  console.log('');
+  console.log(`注意力探针（主模型有没有为配图花心思）`);
+  console.log(`  采样轮次      ${s.attention}`);
+  console.log(`  其中注入过    ${s.attInjected}`);
+  console.log(`  思考里提到配图 ${s.attMentioned}   ${rate(s.attMentioned)}%`);
+  if (s.attNoThinking) console.log(`  钩子没拿到思考 ${s.attNoThinking}（宿主没给，这指标就测不了）`);
+}
 console.log('');
 console.log('候选首位分布：');
 for (const [k, v] of Object.entries(s.byLeanTop).sort((a, b) => b[1] - a[1]).slice(0, 15)) {

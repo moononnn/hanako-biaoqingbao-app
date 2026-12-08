@@ -75,6 +75,7 @@ export default defineApp(async (sdk) => {
   const { queueStickerDelivery, flushStickerDelivery, hasPendingSticker } = await import("./lib/sticker-after-turn.js");
   // 伪标记兜底：清洗 + 注入登记（谁在什么时候登记，见 lib/pseudo-tag.js 顶部）
   const { stripPseudoTags, peekInjection, markInjectionDelivered } = await import("./lib/pseudo-tag.js");
+  const { recordAttention } = await import("./lib/emotion-probe.js");
 
   // ── 模型目录灌入 ──
   // App 读不到 models.json，改由宿主接口灌入 shared.js 的模型目录缓存。
@@ -294,6 +295,33 @@ export default defineApp(async (sdk) => {
         }
         // 宿主只接受保持 assistant 角色的替换件，content 不是数组就不碰
         if (message?.role !== "assistant" || !Array.isArray(content)) return undefined;
+
+        // 注意力探针（2026-12-08）：「打架」的可测形态就在这里。
+        // 文案把情绪词写成断言时，主模型不认同就得花一段推理去驳回，那段是白花的算力。
+        // 新版把词降成默认值，理论上直接忽略就行——到底忽略没有，看它的思考里碰没碰这件事。
+        try {
+          const attInfo = sessionPath ? peekInjection(sessionPath) : null;
+          if (attInfo) {
+            const delivered = attInfo.status === "delivered";
+            const thinkText = content
+              .filter((part) => part?.type === "thinking" && typeof part.thinking === "string")
+              .map((part) => part.thinking)
+              .join("\n");
+            const hit = /表情包|配图|贴图|express/.exec(thinkText);
+            const from = hit ? Math.max(0, hit.index - 30) : 0;
+            recordAttention({
+              sessionKey: sessionPath,
+              // 这里不用 agentIdFromSessionPath：它定义在后面，钩子跑到时虽然已经初始化，
+              // 但这条独立一行更不容易将来被重构弄断。
+              agentId: (String(sessionPath || "").match(/[\\/]agents[\\/]([^\\/]+)[\\/]/) || [])[1] || "",
+              injected: true,
+              delivered,
+              hasThinking: thinkText.length > 0,
+              mentioned: Boolean(hit),
+              snippet: hit ? thinkText.slice(from, from + 80) : "",
+            });
+          }
+        } catch { /* 探针不影响主流程 */ }
 
         let removedCount = 0;
         const nextContent = content.map((part) => {
