@@ -781,6 +781,9 @@ export async function execute(input, ctx) {
     } catch { /* 读不到就走下面报错 */ }
   }
   if (!emotion) return reply({ ok: false, error: '请传入你想表达的情绪（这一轮没有候选，得自己给一个）' });
+  // 卡头标题在 index.js 那层算（投递时写进 card.title，宿主重建后回落到它），
+  // 那边读的是原始入参 input.emotion。不写回就会出现「图配上了但卡头没情绪词」。
+  if (input && typeof input === 'object' && !input.emotion) input.emotion = emotion;
   const t0 = Date.now();
   const lap = (label) => probeTiming(`${label} +${Date.now() - t0}ms`);
   lap('start');
@@ -1026,7 +1029,8 @@ export async function execute(input, ctx) {
   // 采纳率、自选率、候选命中率都能从这条算出来。
   recordOutcome({
     sessionKey: ctx?.sessionPath, agentId, kind: 'express',
-    emotion, emotionFrom, stickerId: best.id,
+    emotion, emotionFrom, leanTop: emotionFrom === 'lean' ? emotion : '',
+    stickerId: best.id,
     score: typeof best._score === 'number' ? Math.round(best._score * 100) / 100 : null,
   });
 
