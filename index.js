@@ -12,11 +12,20 @@
 //   App 子进程拿不到 --allow-net，net 的 bind 会被 Permission Model 直接拒绝。
 //   纸飞机改成 stdin/stdout，一行一条 JSON。
 //
-// 启动健康信息记在 app-data/biaoqingbao-app/probe.log（文件名沿用 PoC 期，内容现在只剩正式链路）。
 
 import { defineApp } from "./sdk/app-contract/server-client.js";
-import { appendFileSync, mkdirSync, statSync, renameSync } from "node:fs";
+import { appendFileSync, mkdirSync, statSync, renameSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// 自动补图开关：DATA_DIR/autofill.txt 存在且内容不是 0/off/false 就开。
+// 用文件不用设置项，跟影子对照一个路子：写完下一轮就生效，删掉就关，不用重载。
+function autoFillOn(dataDir) {
+  try {
+    const raw = readFileSync(join(dataDir, "autofill.txt"), "utf8").trim().toLowerCase();
+    return raw !== "0" && raw !== "off" && raw !== "false";
+  } catch { return false; }
+}
+
 // ⚠ 不要在这里静态 import lib/ 下的任何模块（走通会连到 lib/shared.js）。
 // shared.js 在模块加载时就把 DATA_DIR 定死了，而顶部 import 在 apply 之前执行——
 // 那时 BQB_DATA_DIR 还没设，它只能自己拼 homedir 路径，拼出来是 junction 链接路径，
@@ -279,6 +288,9 @@ export default defineApp(async (sdk) => {
     // 子代理会话跟表情包一点关系都不该有：它的输出不剪伪标记、不补图、也不投图。
     // 这三件事本来就轮不到子代理，但以前每轮都要白跑一趟判断。
     const { isSubagentSession } = await import("./lib/session-kind.js");
+    // 同一回合只试一次补图：图库没贴切的就会返回 no_match，记录仍是 pending，
+    // 不拦住就会在每一步 assistant 消息后面反复试。
+    const autoFillTried = new Set();
     sdk.hooks.onDecision("messages/post-assistant", async (payload) => {
       try {
         const message = payload?.message;
@@ -335,7 +347,11 @@ export default defineApp(async (sdk) => {
         // 2026-10-09 结案：这里原来还会把伙伴刚配的图作为图片块插回这条回复。
         // 实机证明宿主不渲染 assistant 消息里的图片块（详见文件顶部那段结案注释），
         // 所以整段连同 tryInlinePending / rememberPendingInline 一起删掉了。
-        if (!removedCount) return undefined;
+        // 没有伪标记就不改这条回复；补图开关打开时仍然往下走（2026-12-11）。
+        // 原先这里一刀 early return，导致补发只在模型写了伪标记时才会跑，
+        // 正经的「注入了但没配图」永远得不到兜底。
+        const autoFill = autoFillOn(sdk.dataDir);
+        if (!removedCount && !autoFill) return undefined;
         if (removedCount) record(`hook-post-assistant session=${payload?.session?.sessionId || "?"} 剪掉=${removedCount}`);
 
         // 补发：本轮提醒过、而且还没真的发出去，才替模型补这一张
@@ -349,16 +365,22 @@ export default defineApp(async (sdk) => {
           } catch { gateDenied = null; }
         }
         if (gateDenied) record(`pseudo-tag 补发被拦 ${gateDenied.reason}`);
-        else if (info && info.status === "pending" && info.emotion) {
+        else if (info && info.status === "pending" && (info.emotion || info.lean?.[0])
+          && !autoFillTried.has(sessionPath + "|" + (info.turnFp || ""))) {
+          autoFillTried.add(sessionPath + "|" + (info.turnFp || ""));
+          if (autoFillTried.size > 500) autoFillTried.clear();
+          const fillEmotion = info.emotion || info.lean?.[0] || "";
           const agentId = agentIdFromSessionPath(sessionPath);
           const expressMod = await import("./tools/express.js");
           const result = await expressMod.execute(
             {
-              emotion: info.emotion,
+              emotion: fillEmotion,
               keywords: info.keywords || [],
               scene: info.query?.scene,
               tone: info.query?.tone,
               intensity: info.query?.intensity,
+              // 标记一下这条路，探针里好跟模型自己配的图分开算。
+              autofill: !removedCount,
             },
             { sessionPath, messageId: null, messageText: null, callToken: null, agentId, dataDir: sdk.dataDir },
           );
@@ -372,7 +394,7 @@ export default defineApp(async (sdk) => {
               sessionPath,
               sticker,
               text: sticker.description || "",
-              emotion: info.emotion,
+              emotion: info.emotion || info.lean?.[0] || "",
             });
             if (queued?.ok) {
               markInjectionDelivered(sessionPath);
@@ -387,6 +409,7 @@ export default defineApp(async (sdk) => {
           }
         }
 
+        if (!removedCount) return undefined;
         return { message: { ...message, content: nextContent } };
       } catch (e) {
         // 兜底本身出问题不许影响一条已经写好的回复：记一笔，什么都不改

@@ -1028,7 +1028,9 @@ export async function execute(input, ctx) {
   // 探针：这一轮的结局。emotionFrom 分得清「模型自己给的词」和「照抄候选」，
   // 采纳率、自选率、候选命中率都能从这条算出来。
   recordOutcome({
-    sessionKey: ctx?.sessionPath, agentId, kind: 'express',
+    sessionKey: ctx?.sessionPath, agentId,
+    // 自动补发跟我们自己配的分开计：前者没经过模型挑，贴不贴得单看。
+    kind: input?.autofill ? 'autofill' : 'express',
     emotion, emotionFrom, leanTop: emotionFrom === 'lean' ? emotion : '',
     stickerId: best.id,
     score: typeof best._score === 'number' ? Math.round(best._score * 100) / 100 : null,
