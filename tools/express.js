@@ -36,6 +36,7 @@ import { verifyPick, buildCandidateList } from '../lib/pick-verify.js';
 import { isOccasionLocked, queryOccasionSet } from '../lib/occasion-gate.js';
 import { peekInjection } from '../lib/pseudo-tag.js';
 import { recordOutcome } from '../lib/emotion-probe.js';
+import { clearDebt } from '../lib/carry-over.js';
 import { readExposureStats, recordSuccessfulExposure, rerankWithExploration } from '../lib/exposure.js';
 import {
   readGroupStore,
@@ -1035,6 +1036,8 @@ export async function execute(input, ctx) {
     stickerId: best.id,
     score: typeof best._score === 'number' ? Math.round(best._score * 100) / 100 : null,
   });
+  // 图真发出去了，欠账就算还上了。
+  try { clearDebt(ctx?.sessionPath); } catch { /* 清账失败不影响发图 */ }
 
   if (stageSuccess && mediaItem) {
     // 当前公开 ToolContext 没有宿主版本字段，只读取 Hana 本机 server-info。
