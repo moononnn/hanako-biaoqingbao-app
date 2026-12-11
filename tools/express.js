@@ -1072,8 +1072,12 @@ export async function execute(input, ctx) {
       sizeMode,
     };
     // v0.33.67 - 新宿主强制纯 card iframe（不附加 media，避免任何重复）；旧宿主走原 details 协议。
+    // 2026-12-11 实测推翻上面那句：新宿主会把 details.card 渲染成一张「工具结果卡」，
+    // 而 deliverStickerToSession 又插一条带卡的 custom_message，同一张图在会话里就是两张卡。
+    // 工具结果卡那张经常是空白（iframe 高度塌了），切窗口重建后两张轮流显影。
+    // 持久可见的是消息卡（它的 details 带 cardInstanceId），所以工具结果这边只留文字，不再交卡。
     const details = isNewHost
-      ? { card: buildStickerCard(cardOptions) }
+      ? { delivered: 'message-card' }
       : buildStickerDeliveryDetails(mediaItem, cardOptions, hostVersion);
     const delivery = deferredOk ? 'deferred' : (isNewHost ? 'card' : (useNativeMedia ? 'media' : 'card'));
     await recordSuccessfulExposure({
