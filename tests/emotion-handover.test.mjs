@@ -24,9 +24,9 @@ test('注入文案：读处境、给方向，但不替模型定情绪词', () =>
     { scene: '被打断', tone: '安慰', intensity: 'medium' },
     'express',
   );
-  assert.match(text, /这一轮调 express 配张图/);
-  assert.match(text, /她要的是安抚/);
-  assert.match(text, /emotion 可以不填，默认「抱歉」/);
+  assert.match(text, /💡 配图：她被测试弹窗打断/);
+  assert.match(text, /要安抚/);
+  assert.match(text, /emotion 不填默认「抱歉」/);
   assert.match(text, /其它方向还有「心疼」/);
   // 关键回归点：这两个句式就是当年逼得模型花一段推理去反驳的源头。
   assert.doesNotMatch(text, /情绪参数用/);
@@ -39,7 +39,7 @@ test('注入文案：读处境、给方向，但不替模型定情绪词', () =>
 test('注入文案：只给处境不给候选时，也不退回断言句式', () => {
   const text = buildHintText({ moment: '她刚跑通，来报喜', need: '一起乐', lean: [] }, [], '', {}, 'express');
   assert.match(text, /她刚跑通/);
-  assert.match(text, /emotion 填你此刻真实的感受就行/);
+  assert.match(text, /emotion 填你此刻真实的感受/);
   assert.doesNotMatch(text, /参考这几个方向/);
   assert.doesNotMatch(text, /你似乎有些/);
 });
@@ -54,7 +54,7 @@ test('注入文案：旧调用（直接传情绪词）仍然能走，不崩', ()
   const text = buildHintText('好奇', ['聊技术'], '聊得起劲', {}, 'express');
   assert.match(text, /想表达「好奇」/);
   assert.match(text, /聊得起劲/);
-  assert.match(text, /这一轮调 express 配张图/);
+  assert.match(text, /配图：/);
 });
 
 test('注入提示：追加在最后一条用户消息上，不改原对象', () => {

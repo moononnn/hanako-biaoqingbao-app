@@ -55,8 +55,8 @@ test('注入文案：带着欠账时说明白，不让人以为要配两张', ()
     { moment: '她在等结果', need: '安抚', lean: ['期待'], debt: { emotion: '无奈', lean: ['无奈'] } },
     [], '', {}, 'express',
   );
-  assert.match(text, /上一轮那张还欠着（「无奈」），一并补上/);
-  assert.match(text, /这一轮调 express 配张图/);
+  assert.match(text, /上一轮那张还欠着（「无奈」）/);
+  assert.match(text, /配图：/);
 });
 
 test('注入文案：欠账只有候选没有 emotion 时也能写', () => {

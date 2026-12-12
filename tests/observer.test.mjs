@@ -87,7 +87,7 @@ test('注入文案：点名 express，写死「最多一张」，并允许不配
   assert.match(text, /express/);
   assert.match(text, /最多一张/);
   // v0.7.7 - 旧文案要求「这一轮就配一张」，把「不配」这条路堵死了，模型只能硬凑
-  assert.match(text, /宁可不配/);
+  assert.match(text, /没贴切的就跳过/);
   assert.doesNotMatch(text, /这一轮就配一张/);
 });
 
@@ -99,18 +99,19 @@ test('注入文案：不再出现插件版的旧宿主拐杖（tool_search / bia
 
 test('注入文案：堵住「用文字写标记代替调工具」这条路（v0.1.25）', () => {
   const text = observer.buildHintText('开心');
-  assert.match(text, /不要用文字写标记来代替/);
+  assert.match(text, /别用文字写标记代替/);
   // 故意不给那句标记的字面样子：写出来反而可能被照抄
   assert.doesNotMatch(text, /<express/);
   assert.doesNotMatch(text, /mood-send/);
 });
 
-test('注入文案：关键词、场景、语气、强度带进参数提示', () => {
+test('注入文案：关键词、场景带进参数提示（语气强度那两项已砍）', () => {
   const text = observer.buildHintText('无语', ['猫', '拆家'], '猫又拆家', { scene: '拆家', tone: '调侃', intensity: 'light' });
   assert.match(text, /关键词：猫、拆家/);
   assert.match(text, /场景：拆家/);
-  assert.match(text, /语气：调侃/);
-  assert.match(text, /强度：light/);
+  // 2026-12-12 压字：这两项没人用，砍了
+  assert.doesNotMatch(text, /语气：/);
+  assert.doesNotMatch(text, /强度：/);
 });
 
 test('注入文案：没有附加信息时不留下空标签', () => {
