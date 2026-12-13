@@ -873,11 +873,9 @@ export async function execute(input, ctx) {
     contextMisfits: readContextMisfits({ dataDir, agentId, contextEmotion: emotion }),
     // v0.34.57 - 伙伴自评「跑偏」的降权（用户关掉自评时 readAgentFits 返回空对象，自然失效）
     agentFits: readAgentFits({ dataDir, agentId, contextEmotion: emotion }),
-    // 2026-12-13 双向打分：只有「她标过应景 + 我标过到位」的图才加分；
-    // 单边自夸不算数，不然自己给自己打高分就会越用越偏。
-    agentBoosts: readAgentFitBoosts({
-      dataDir, agentId, contextEmotion: emotion, approvedIds: Object.keys(contextFits),
-    }),
+    // 2026-12-13 双向打分：我标过「到位」的图都给，轻重由打分器看她的应景账决定
+    //（单边 +1，双边 +3）；她说不应景时单边不加。
+    agentBoosts: readAgentFitBoosts({ dataDir, agentId, contextEmotion: emotion }),
   };
 
   // v0.32.3 - stickerId 指定路径：跳过打分/向量匹配，直接用指定图

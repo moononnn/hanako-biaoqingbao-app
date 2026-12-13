@@ -26,21 +26,30 @@ const notesFor = (on, off) => ({
   byAgent: { hanako: { 开心: { stk_1: { on, off, lastAt: '2026-12-13T00:00:00.000Z', note: '' } } } },
 });
 
-test('加分：只在她说应景过之后才算', () => {
-  const p = { agentBoosts: { stk_1: 2 } };
-  // 她没有应景记录时，打分器根本拿不到 agentBoosts（由 express 过滤），这里验证加分本身
-  assert.equal(prefsScoreBonus('stk_1', p), 4);
+test('加分：我单边标到位也能加，轻一档', () => {
+  // 她没表态时，我标过到位：+1 × n（n 封顶 2）
+  assert.equal(prefsScoreBonus('stk_1', { agentBoosts: { stk_1: 1 } }), 1);
+  assert.equal(prefsScoreBonus('stk_1', { agentBoosts: { stk_1: 2 } }), 2);
+});
+
+test('加分：两人都说好时加得更多', () => {
+  const single = prefsScoreBonus('stk_1', { agentBoosts: { stk_1: 1 } });
+  const pair = prefsScoreBonus('stk_1', { agentBoosts: { stk_1: 1 }, contextFits: { stk_1: 1 } });
+  assert.equal(single, 1);
+  assert.equal(pair, 4); // 她应景 +1，双边确认 +3
+  assert.ok(pair > single * 2, '两边都喜欢的该明显往前排');
 });
 
 test('加分：封顶两档，不会靠自夸无限加', () => {
-  assert.equal(agentFitBoost(1), 2);
-  assert.equal(agentFitBoost(2), 4);
-  assert.equal(agentFitBoost(9), 4);
-  assert.equal(agentFitBoost(0), 0);
+  assert.equal(agentFitBoost(1), 1);
+  assert.equal(agentFitBoost(2), 2);
+  assert.equal(agentFitBoost(9), 2);
+  assert.equal(agentFitBoost(9, { alsoUserLiked: true }), 6);
 });
 
-test('加分比降权轻：纠错快、奖励慢', () => {
-  assert.ok(agentFitBoost(9) < AGENT_FIT_MAX_COUNT * AGENT_FIT_STEP, '加满也顶不过一次满额降权');
+test('加分：她明确说过不应景时，单边自评不给分', () => {
+  const withMisfit = prefsScoreBonus('stk_1', { agentBoosts: { stk_1: 2 }, contextMisfits: { stk_1: 1 } });
+  assert.equal(withMisfit, -3); // 只有她的场景负向，我的自夸被作废
 });
 
 test('冲突①：她标过应景，我的「跑偏」只罚一半', () => {
@@ -51,31 +60,22 @@ test('冲突①：她标过应景，我的「跑偏」只罚一半', () => {
   assert.ok(withFit > withoutFit, '结果优先：她满意时不该被意图偏差重罚');
 });
 
-test('冲突②：她说应景、我标到位，两边都点头才吃得到加分 + 应景加成', () => {
+test('冲突②：两人都说好，吃得到两边的分', () => {
   const both = prefsScoreBonus('stk_1', { contextFits: { stk_1: 1 }, agentBoosts: { stk_1: 1 } });
-  assert.equal(both, 3); // 应景 +1，双向确认 +2
+  assert.equal(both, 4); // 应景 +1，双边确认 +3
 });
 
-test('readAgentFitBoosts：没被她说应景的图一律不给', () => {
+test('readAgentFitBoosts：我标过到位的都交，不再要求她先表态', () => {
   const dir = withData(notesFor(3, 0));
   try {
-    assert.deepEqual(readAgentFitBoosts({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心', approvedIds: [] }), {});
-    assert.deepEqual(readAgentFitBoosts({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心', approvedIds: ['stk_9'] }), {});
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('readAgentFitBoosts：她应景过、我也标过到位，才进加分表', () => {
-  const dir = withData(notesFor(2, 0));
-  try {
-    const got = readAgentFitBoosts({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心', approvedIds: ['stk_1'] });
-    assert.deepEqual(got, { stk_1: 2 });
+    assert.deepEqual(readAgentFitBoosts({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心' }), { stk_1: 3 });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('readAgentFitBoosts：她关掉自评开关时整个不生效', () => {
   const dir = withData(notesFor(2, 0), { agentSelfNote: false });
   try {
-    assert.deepEqual(readAgentFitBoosts({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心', approvedIds: ['stk_1'] }), {});
+    assert.deepEqual(readAgentFitBoosts({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心' }), {});
     assert.deepEqual(readAgentFits({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心' }), {});
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
