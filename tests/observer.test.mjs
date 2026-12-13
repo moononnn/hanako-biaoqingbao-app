@@ -199,28 +199,30 @@ test('工具名解析：拿到名单后按缓存复用，不反复问宿主', as
 
 // ── 注入动作 ──────────────────────────────────────────────
 
-test('注入：返回新数组，原消息一个字节都不动（宿主对象可能是冻的）', () => {
+test('注入：改成末尾追加一条，前 N 条一个字节都不碰', () => {
   const messages = [
     { role: 'user', content: '今天好累' },
     { role: 'assistant', content: '抱抱' },
     { role: 'user', content: '谢谢' },
   ];
-  // 模拟宿主的冻结对象：原地写会抛 TypeError，复制写法必须照样跑通
+  // 模拟宿主的冻结对象：原地写会抛 TypeError，追加写法必须照样跑通
   const frozen = Object.freeze(messages.map((m) => Object.freeze({ ...m })));
   const next = observer.buildInjectedMessages(frozen, '感动');
   assert.notEqual(next, frozen);
-  assert.equal(next.length, 3);
-  assert.match(next[2].content, /感动/);
-  assert.equal(frozen[2].content, '谢谢'); // 原数组没被碰
-  assert.equal(next[0].content, '今天好累'); // 别的消息保持原样
+  assert.equal(next.length, 4);
+  assert.match(next[3].content, /感动/);
+  // 2026-12-13：宿主只收追加，改已提交前缀会被整份拒掉
+  assert.equal(next[2].content, '谢谢');
+  assert.equal(next[0].content, '今天好累');
+  assert.equal(frozen.length, 3); // 原数组没被碰
 });
 
-test('注入：数组型 content 追加为一段文本，不改动原数组', () => {
+test('注入：数组型 content 的原消息不动', () => {
   const messages = [{ role: 'user', content: [{ type: 'text', text: '看图' }] }];
   const next = observer.buildInjectedMessages(messages, '好奇');
   assert.equal(next[0].content[0].text, '看图');
-  assert.match(next[0].content[1].text, /好奇/);
-  assert.equal(messages[0].content.length, 1); // 原消息没被 push
+  assert.equal(next[0].content.length, 1); // 原消息没被 push
+  assert.match(next[1].content, /好奇/);
 });
 
 test('注入：保留原消息的其他字段（如 timestamp）', () => {
@@ -234,8 +236,8 @@ test('注入：没有用户消息时不注入', () => {
   assert.equal(observer.buildInjectedMessages([{ role: 'assistant', content: '自言自语' }], '开心'), null);
 });
 
-test('注入：最后一条用户消息的 content 类型不认识时放弃注入', () => {
-  assert.equal(observer.buildInjectedMessages([{ role: 'user', content: 12345 }], '开心'), null);
+test('注入：没有可追加的用户消息时放弃', () => {
+  assert.equal(observer.buildInjectedMessages([{ role: 'system', content: 'x' }], '开心'), null);
 });
 
 test('注入：messages 不是数组时给 null，不抛异常', () => {
@@ -243,11 +245,12 @@ test('注入：messages 不是数组时给 null，不抛异常', () => {
   assert.equal(observer.buildInjectedMessages('x', '开心'), null);
 });
 
-test('注入：拿上一轮结果再注一次会叠加（调用方需自控频率）', () => {
+test('注入：同一回合再注一次不堆叠，直接不注', () => {
   const messages = [{ role: 'user', content: '在吗' }];
   const once = observer.buildInjectedMessages(messages, '开心');
-  const twice = observer.buildInjectedMessages(once, '期待');
-  assert.equal((twice[0].content.match(/💡/g) || []).length, 2);
+  assert.equal(once.length, 2);
+  // 末尾已经挂着提示：这个回合提醒过了，不再追加第二条
+  assert.equal(observer.buildInjectedMessages(once, '期待'), null);
   assert.equal((messages[0].content.match(/💡/g) || []).length, 0); // 原消息仍是干净的
 });
 

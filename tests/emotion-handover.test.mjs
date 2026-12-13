@@ -57,16 +57,16 @@ test('注入文案：旧调用（直接传情绪词）仍然能走，不崩', ()
   assert.match(text, /配图：/);
 });
 
-test('注入提示：追加在最后一条用户消息上，不改原对象', () => {
+test('注入提示：追加到末尾，原消息不动', () => {
   const messages = [
     { role: 'user', content: '第一句' },
     { role: 'assistant', content: '回应' },
     { role: 'user', content: '这一轮' },
   ];
   const out = buildInjectedMessages(messages, { moment: '她有点烦', need: '安抚', lean: ['抱歉'] }, [], '', {}, 'express');
-  assert.equal(out.length, messages.length);
+  assert.equal(out.length, messages.length + 1);
   assert.equal(messages[2].content, '这一轮', '原消息不能被改');
-  assert.match(out[2].content, /她有点烦/);
+  assert.match(out[messages.length].content, /她有点烦/);
 });
 
 test('候选清洗：去重、截长、限量，脏输入不炸', () => {
