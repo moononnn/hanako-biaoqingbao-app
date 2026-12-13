@@ -30,7 +30,7 @@ import { isWithinSameTurn, markStickerSent } from '../lib/same-turn.js';
 import { resolveTurnKey } from '../lib/turn-anchor.js';
 import { recordRecentMatch } from '../lib/recent-match.js';
 import { readContextFits, readContextMisfits } from '../lib/context-feedback.js';
-import { readAgentFits } from '../lib/agent-fit-notes.js';
+import { readAgentFits, readAgentFitBoosts } from '../lib/agent-fit-notes.js';
 import { hasAdoptedUsage, scoreUsageMeaning } from '../lib/sticker-usage.js';
 import { verifyPick, buildCandidateList } from '../lib/pick-verify.js';
 import { isOccasionLocked, queryOccasionSet } from '../lib/occasion-gate.js';
@@ -865,13 +865,19 @@ export async function execute(input, ctx) {
   // 加载偏好（v0.19.5 - 传入 agentId，偏好只属于当前助手）
   const prefs = await loadPreferencesFor(emotion, agentId);
   // v0.33.53 - “这次很应景”单独记账，只给相同情绪/场景轻量加成，不进入全局 preferred。
+  const contextFits = readContextFits({ dataDir, agentId, contextEmotion: emotion });
   const effectivePrefs = {
     ...prefs,
-    contextFits: readContextFits({ dataDir, agentId, contextEmotion: emotion }),
+    contextFits,
     // v0.7.7 - 「这次不应景」的场景负向账：只在这种情绪下把这张图往后放，与整图 dislikes 分开。
     contextMisfits: readContextMisfits({ dataDir, agentId, contextEmotion: emotion }),
     // v0.34.57 - 伙伴自评「跑偏」的降权（用户关掉自评时 readAgentFits 返回空对象，自然失效）
     agentFits: readAgentFits({ dataDir, agentId, contextEmotion: emotion }),
+    // 2026-12-13 双向打分：只有「她标过应景 + 我标过到位」的图才加分；
+    // 单边自夸不算数，不然自己给自己打高分就会越用越偏。
+    agentBoosts: readAgentFitBoosts({
+      dataDir, agentId, contextEmotion: emotion, approvedIds: Object.keys(contextFits),
+    }),
   };
 
   // v0.32.3 - stickerId 指定路径：跳过打分/向量匹配，直接用指定图
