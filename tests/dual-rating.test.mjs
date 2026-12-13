@@ -47,9 +47,24 @@ test('加分：封顶两档，不会靠自夸无限加', () => {
   assert.equal(agentFitBoost(9, { alsoUserLiked: true }), 6);
 });
 
-test('加分：她明确说过不应景时，单边自评不给分', () => {
-  const withMisfit = prefsScoreBonus('stk_1', { agentBoosts: { stk_1: 2 }, contextMisfits: { stk_1: 1 } });
-  assert.equal(withMisfit, -3); // 只有她的场景负向，我的自夸被作废
+test('她说不好时以她为准：我的「到位」不给分，但扣得稍轻一点', () => {
+  // 场景不应景：正常 -3，我标到位时 -2.4
+  const plain = prefsScoreBonus('stk_1', { contextMisfits: { stk_1: 1 } });
+  const mine = prefsScoreBonus('stk_1', { contextMisfits: { stk_1: 1 }, agentBoosts: { stk_1: 2 } });
+  assert.equal(plain, -3);
+  assert.ok(Math.abs(mine - -2.4) < 1e-9, `应为 -2.4，实际 ${mine}`);
+});
+
+test('整图不喜欢：扣分只打九折，累积结论不该被一次自评狂抹', () => {
+  const plain = prefsScoreBonus('stk_1', { dislikes: { stk_1: 2 } });
+  const mine = prefsScoreBonus('stk_1', { dislikes: { stk_1: 2 }, agentBoosts: { stk_1: 2 } });
+  assert.equal(plain, -10);
+  assert.equal(mine, -9); // -10 × 0.9
+});
+
+test('她说不好时我的加分不抵消她的扣分', () => {
+  const r = prefsScoreBonus('stk_1', { contextMisfits: { stk_1: 1 }, agentBoosts: { stk_1: 2 } });
+  assert.ok(r < 0, '不能一边扣一边被自评加回来');
 });
 
 test('冲突①：她标过应景，我的「跑偏」只罚一半', () => {
