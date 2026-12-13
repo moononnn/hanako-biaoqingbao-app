@@ -87,6 +87,18 @@ test('正常收图：入库落盘，返回编号；源文件不删（那是调�
   assert.ok(fs.existsSync(source), '源文件留给调用方自己处理');
 });
 
+// 固定 60ms 等异步写回，在慢盘/全量并发下不够稳（2026-12-13 release-verify 就撞过一次：
+// 临时目录里认图还没落盘，断言拿到 undefined）。改成轮询，上限 3 秒，比硬等稳，也不拖慢快机器。
+async function waitFor(check, timeoutMs = 3000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const value = check();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return check();
+}
+
 test('后台认图成功：标签和语义写回那一行，并盖识图时间', async () => {
   const tagger = async () => ({
     ok: true,
@@ -94,9 +106,9 @@ test('后台认图成功：标签和语义写回那一行，并盖识图时间',
   });
   const { entry } = await setup(tagger);
   const result = await entry.handler({ sourcePath: tempImage() }, { callerAppId: 'chahuahui' });
-  await wait();
 
-  const row = shared.readMeta().find((item) => item.id === result.id);
+  const row = await waitFor(() => shared.readMeta().find((item) => item.id === result.id && item.tagged_at));
+  assert.ok(row, '认图结果要写回这一行');
   assert.equal(row.description, '一只猫');
   assert.equal(row.semantic_description, '适合安慰人');
   assert.deepEqual(row.tags.emotion, ['开心']);
