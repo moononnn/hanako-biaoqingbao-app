@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { prefsScoreBonus, AGENT_FIT_STEP, AGENT_FIT_MAX_COUNT } from '../lib/shared.js';
-import { readAgentFitBoosts, agentFitBoost, readAgentFits } from '../lib/agent-fit-notes.js';
+import { readAgentFitBoosts, agentFitBoost, readAgentFits, applyAgentFitNote } from '../lib/agent-fit-notes.js';
 
 function withData(notes, cfg = { agentSelfNote: true }) {
   const dir = mkdtempSync(join(tmpdir(), 'dual-'));
@@ -99,5 +99,36 @@ test('降权侧没被破坏：只有我标跑偏、她没表态时照常罚', ()
   const dir = withData(notesFor(0, 2));
   try {
     assert.deepEqual(readAgentFits({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心' }), { stk_1: 2 });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('记一边清另一边：先跑偏后到位，只算到位；再跑偏，到位清零', async () => {
+  const dir = withData(null);
+  const base = { dataDir: dir, agentId: 'hanako', emotion: '开心', stickerId: 'stk_1' };
+  const read = () => ({
+    offs: readAgentFits({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心' }),
+    ons: readAgentFitBoosts({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心' }),
+  });
+  try {
+    await applyAgentFitNote({ ...base, fit: 'off', now: 1000 });
+    assert.deepEqual(read(), { offs: { stk_1: 1 }, ons: {} });
+
+    const afterOn = await applyAgentFitNote({ ...base, fit: 'on', now: 2000 });
+    assert.equal(afterOn.off, 0);
+    assert.equal(afterOn.on, 1);
+    assert.deepEqual(read(), { offs: {}, ons: { stk_1: 1 } });
+
+    const afterOff = await applyAgentFitNote({ ...base, fit: 'off', now: 3000 });
+    assert.equal(afterOff.off, 1);
+    assert.equal(afterOff.on, 0);
+    assert.deepEqual(read(), { offs: { stk_1: 1 }, ons: {} });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('旧账本里方向冲突的同一张图：两边都不算分', () => {
+  const dir = withData(notesFor(2, 2));
+  try {
+    assert.deepEqual(readAgentFitBoosts({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心' }), {});
+    assert.deepEqual(readAgentFits({ dataDir: dir, agentId: 'hanako', contextEmotion: '开心' }), {});
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
