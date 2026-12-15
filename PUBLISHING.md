@@ -14,6 +14,21 @@
 
 本项目应用内更新器硬编码 `biaoqingbao-app-v<version>.zip`，由 `package.compatibilityAliases` 生成与官方 ZIP 字节相同的兼容别名；别名不是第二种包，官方名与别名的 SHA-256 必须相同。
 
+## 市场登记材料（2026-12-15 起）
+
+市场 PR 是发布的一部分，小版本也不许缩水。2026-12-15 曾把 v0.10.0 的 PR 写成 `register: 表情包 v0.10.0` + 三行 tag/sha 摘要，被作者指出后返工重发 v0.10.1；从这版起按下面这条硬规矩走：
+
+1. **标题固定写法**：`app/biaoqingbao-app 登记更新到 vX.Y.Z（一句话说清本版改动）`。不要用 `register:`、`注册` 或英文提交式短标题。
+2. **正文从模板起草**：`node scripts/market-pr-draft.mjs --tag vX.Y.Z --out <草稿路径>`（模板：`scripts/market-pr-template.md`）。板块不能删，不能缩成几行 tag/sha 摘要；跨多个版本时每个版本各一节，累计写。
+3. **更新 PR 前必过机器校验**：
+
+   ```powershell
+   node scripts/check-market-pr.mjs --tag vX.Y.Z --title "<PR 标题>" --body-file <草稿路径> --entry <最终 entry.json> --zip <最终官方 ZIP>
+   ```
+
+   它检查标题写法、投稿信息必填行、模板必需板块、Release 链接、图标/截图链接的 tag、ZIP/entry 的 SHA-256 与大小是否和实物一致、投稿检查是否全部勾上、有没有未填占位符。不通过不许 `gh pr create` / `gh pr edit` / REST 更新；把通过输出和 PR 链接记进 `PROJECT_LOG.md`。
+4. 小版本同样适用。越觉得「只是个补丁」越容易偷懒，这道门就是卡这时。
+
 ## 发布类型
 
 - **小改动**（经核实为纯美化、小修复且没有用户流程变化）：按本项目既定轻量档 push 并打 git tag，不创建 Release；`PENDING_CHANGES.md` 继续积累。
@@ -76,7 +91,7 @@
 2. 整理真实待发条目进 `CHANGELOG.md`，按项目契约定版本；README 版本行不作为阻断项，但**正文事实是否过时必须在发布前核并请示**（「发布前必须做的事」第 7 条），不得因为「不自动改」就跳过后改。
 3. 定版并稳定便携 cloud 配置，部署 workflow，执行 `notes` → `preflight` → 最终 `verify`。preflight 批量核本地隐私、Git 字节漂移、云配置与 `.cloud-build`/`.github` workflow/payload 跟踪；云上传前须显式执行一次。随后 commit/push 准确源码与 workflow/config，等待准确 CI 和候选构建，下载并 `import`。Cloud 模块未部署/不可用时才本地 `pack` 备用。
 4. 对最终官方 ZIP + entry 做机器核验，再由独立伙伴完成并记录 `packageReview`，绑定 ZIP/entry 指纹并填写 `status`、`method`、`scope`、`actual`、`time`、`reviewer`、`independent=true`；不要求 Builder review/install/upgrade 或卸载重装。功能只按本人实机已测场景记述；副本内容变换仍须 `releaseTests`。迁移风险先静态核与合成数据测试，真实数据操作另行授权。
-5. 达到 freeze 门槛后打 tag、创建 GitHub Release，上传官方 ZIP + entry 及 `biaoqingbao-app-v<version>.zip` 字节相同的兼容别名；回下载每个 ZIP 并确认 SHA-256 相同且与 entry 一致，再登记市场。
+5. 达到 freeze 门槛后打 tag、创建 GitHub Release，上传官方 ZIP + entry 及 `biaoqingbao-app-v<version>.zip` 字节相同的兼容别名；回下载每个 ZIP 并确认 SHA-256 相同且与 entry 一致，再登记市场（先按上面「市场登记材料」从模板起草并通过 `scripts/check-market-pr.mjs`）。
 
 完整阶段与 Cloud Runner 校验见小工坊 `WORKFLOW.md`。用户说“推送表情包应用”按已核实变更事实和项目分档执行：功能级改动走完整 Release + 市场登记；经核实的纯小改动按轻量档 push+tag，不再为普通档位选择重复确认。
 
