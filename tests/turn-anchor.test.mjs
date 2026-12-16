@@ -48,6 +48,16 @@ test('登记的是最后一条用户消息，助手与工具结果不参与', ()
   assert.equal(turnKeyOf(SID), '但是感觉语调还是冷冷的。。。');
 });
 
+test('💡 配图提示不是用户发言，不能顶掉真正的回合锚点', () => {
+  assert.equal(rememberTurn(SID, [
+    user('她发现同轮配了两张图'),
+    assistant('我先看看'),
+    { role: 'user', content: '💡 配图：她在查同轮重复配图的问题' },
+    assistant('继续查'),
+  ]), '她发现同轮配了两张图');
+  assert.equal(turnKeyOf(SID), '她发现同轮配了两张图');
+});
+
 test('内容为字符串或数组都能取出文本，空白归一', () => {
   assert.equal(rememberTurn(SID, [{ role: 'user', content: '  带  空白  ' }]), '带 空白');
   assert.equal(toTurnKey('   '), null);

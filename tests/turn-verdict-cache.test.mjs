@@ -95,6 +95,13 @@ test('回合指纹：跳过只有工具结果的空 user 消息，取真正那�
   assert.equal(fpWithToolResult, fpOnlyUser);
 });
 
+test('回合指纹：💡 配图提示也是 role:user，不能当成用户说了新话', () => {
+  const base = [userMsg, assistantToolCall, toolResult];
+  const fp0 = observer.turnFingerprint(base);
+  const nudged = [...base, { role: 'user', content: '💡 配图：大概想表达「委屈」' }, assistantToolCall, toolResult];
+  assert.equal(observer.turnFingerprint(nudged), fp0);
+});
+
 test('同一回合第二步起不再调辅助模型', async () => {
   observer.__resetTurnVerdicts();
   const counter = { calls: 0 };

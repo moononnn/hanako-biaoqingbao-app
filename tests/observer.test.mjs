@@ -254,6 +254,20 @@ test('注入：同一回合再注一次不堆叠，直接不注', () => {
   assert.equal((messages[0].content.match(/💡/g) || []).length, 0); // 原消息仍是干净的
 });
 
+test('注入：本回合的 💡 提示不在末尾（中间过了工具往返）也不再追加，新用户消息才重新允许', () => {
+  const base = [{ role: 'user', content: '今天好累' }];
+  const once = observer.buildInjectedMessages(base, '抱抱');
+  assert.equal(once.length, 2);
+  const afterTool = [...once,
+    { role: 'assistant', content: [{ type: 'toolCall' }] },
+    // 宿主把工具结果也标成 role:'user'（内容里没有 text 块），不能把它当成用户的话
+    { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] },
+  ];
+  assert.equal(observer.buildInjectedMessages(afterTool, '抱抱'), null, '本回合已经提醒过，不能再注');
+  const nextTurn = [...afterTool, { role: 'user', content: '新的一句' }];
+  assert.notEqual(observer.buildInjectedMessages(nextTurn, '开心'), null, '新用户消息来了才允许再提醒');
+});
+
 // ── 分析文本构造 ──────────────────────────────────────────
 
 test('文本提取：字符串、文本块、多模态对象都能取到正文', () => {
@@ -397,6 +411,22 @@ test('Jev 状态：只取最后 6 条 user/assistant，忽略其他角色', () =
 
 test('Jev 状态：messages 不是数组时给空串', () => {
   assert.equal(observer.buildJevState(null), '');
+});
+
+test('Jev 状态：跳过 💡 配图提示，且先滤掉无正文消息再取 6 条', () => {
+  const nudge = { role: 'user', content: '💡 配图：大概想表达「安心」' };
+  const state = observer.buildJevState([
+    { role: 'user', content: '真的原话' },
+    { role: 'assistant', content: [{ type: 'toolCall' }] },
+    nudge,
+  ]);
+  assert.match(state, /用户：真的原话/);
+  assert.doesNotMatch(state, /配图/);
+  const toolHeavy = [
+    { role: 'user', content: '真正那句' },
+    ...Array.from({ length: 6 }, () => ({ role: 'assistant', content: [{ type: 'toolCall' }] })),
+  ];
+  assert.match(observer.buildJevState(toolHeavy), /真正那句/, '工具步一多也不能拼出空 state');
 });
 
 // ── 悬浮球路由前缀（脱离插件版）──────────────────────────
