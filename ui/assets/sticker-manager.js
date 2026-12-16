@@ -3178,33 +3178,66 @@
     AGENT_FIT_LABEL_CACHE[id] = name;
     return name;
   }
+  // 偏好页的缩略图多、原图平均 1MB+：用 data-src 等图真的滚到视口附近再取，
+  // 进页面不再一口气把上百张原图全拉下来（那是打开就卡一会的主因）。
+  var lazyImageObserver = null;
+  function armLazyImages(scope) {
+    if (!scope) return;
+    var imgs = scope.querySelectorAll('img[data-src]');
+    if (!imgs.length) return;
+    if (typeof IntersectionObserver !== 'function') {
+      for (var j = 0; j < imgs.length; j++) {
+        imgs[j].src = imgs[j].getAttribute('data-src');
+        imgs[j].removeAttribute('data-src');
+      }
+      return;
+    }
+    if (!lazyImageObserver) {
+      lazyImageObserver = new IntersectionObserver(function (entries) {
+        for (var k = 0; k < entries.length; k++) {
+          var entry = entries[k];
+          if (!entry.isIntersecting) continue;
+          var img = entry.target;
+          lazyImageObserver.unobserve(img);
+          var src = img.getAttribute('data-src');
+          if (src) img.src = src;
+          img.removeAttribute('data-src');
+        }
+      }, { rootMargin: '150px 0px' });
+    }
+    for (var i = 0; i < imgs.length; i++) lazyImageObserver.observe(imgs[i]);
+  }
   function renderAgentFitLog() {
     var box = $('agent-fit-log');
     if (!box) return;
     var rows = Array.isArray(window.__AGENT_FIT_NOTES__) ? window.__AGENT_FIT_NOTES__ : [];
     if (rows.length === 0) {
-      box.innerHTML = '<div class="section-hint" style="margin-top:6px">还没有伙伴给自己配的图留过一笔。</div>';
+      box.innerHTML = '<div class="af-empty">还没有伙伴给自己配的图留过一笔。</div>';
       return;
     }
-    var html = '<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">';
+    var html = '<div class="af-list">';
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
       var off = Number(r.off) || 0;
       var on = Number(r.on) || 0;
-      var tag = off > 0
-        ? '<span style="color:var(--danger);font-weight:600">跑偏 ×' + off + '</span>'
-        : '<span style="color:var(--success);font-weight:600">到位 ×' + on + '</span>';
-      html += '<div style="display:flex;align-items:center;gap:8px">'
-        + '<img class="pref-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(r.stickerId)) + '" onerror="this.style.display=\'none\'" alt="">'
-        + '<span style="flex:1;min-width:0;overflow-wrap:anywhere">'
-        + '<b>' + escHtml(agentFitLabel(r.agentId)) + '</b> · 「' + escHtml(r.emotion) + '」 · ' + tag
-        + (r.note ? '<br><span style="color:var(--text-light)">' + escHtml(r.note) + '</span>' : '')
-        + '</span>'
-        + '<button class="pref-x" data-act="remove-agent-fit" data-agent="' + escHtml(r.agentId) + '" data-emotion="' + escHtml(r.emotion) + '" data-sticker="' + escHtml(r.stickerId) + '" title="移除这条自评记录">×</button>'
+      var isOff = off > 0;
+      var tag = isOff ? '跑偏 ×' + off : '到位 ×' + on;
+      html += '<div class="af-item">'
+        + '<img class="af-thumb" data-src="' + escHtml(withAuth(API + '/api/image?id=' + encodeURIComponent(r.stickerId))) + '" decoding="async" onerror="this.style.visibility=\'hidden\'" alt="">'
+        + '<div class="af-body">'
+        + '<div class="af-head">'
+        + '<span class="af-name">' + escHtml(agentFitLabel(r.agentId)) + '</span>'
+        + (r.emotion ? '<span class="af-emotion">' + escHtml(r.emotion) + '</span>' : '')
+        + '<span class="af-tag ' + (isOff ? 'is-off' : 'is-on') + '">' + tag + '</span>'
+        + '</div>'
+        + (r.note ? '<div class="af-note" title="' + escHtml(r.note) + '">' + escHtml(r.note) + '</div>' : '')
+        + '</div>'
+        + '<button class="af-x" data-act="remove-agent-fit" data-agent="' + escHtml(r.agentId) + '" data-emotion="' + escHtml(r.emotion) + '" data-sticker="' + escHtml(r.stickerId) + '" title="移除这条自评记录" aria-label="移除这条自评记录">×</button>'
         + '</div>';
     }
     html += '</div>';
     box.innerHTML = html;
+    armLazyImages(box);
   }
   async function callRemoveAgentFit(body) {
     try {
@@ -3257,7 +3290,7 @@
         var cdesc = csticker && csticker.description ? csticker.description : '表情包';
         chahuahuiHtml += '<div style="display:flex;align-items:center;gap:8px;padding:7px 8px;background:var(--surface-alt);border:1px solid var(--border-light);border-radius:6px;min-width:0">';
         if (validIds.has(cr.stickerId)) {
-          chahuahuiHtml += '<img class="log-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(cr.stickerId)) + '" alt="' + escHtml(cdesc) + '" title="' + escHtml(cdesc) + '">';
+          chahuahuiHtml += '<img class="log-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(cr.stickerId)) + '" alt="' + escHtml(cdesc) + '" title="' + escHtml(cdesc) + '" decoding="async">';
         } else {
           chahuahuiHtml += '<span class="log-thumb-wrap log-deleted" title="这张图已经从图库删除"><span class="log-thumb-deleted">✕</span></span>';
         }
@@ -3312,6 +3345,7 @@
     var recent = entries.slice(-20).reverse();
     if (recent.length === 0) {
       $('pref-log').innerHTML = '<div style="color:var(--text-muted);padding:20px;text-align:center">还没有配图记录，聊聊天试试</div>';
+      armLazyImages($('view-preferences'));
       return;
     }
 
@@ -3336,7 +3370,7 @@
       if (stickerLabel) {
         if (validIds.has(stickerLabel)) {
           html += '<span class="log-thumb-wrap" title="' + escHtml(stickerLabel) + '">'
-            + '<img class="log-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(stickerLabel)) + '" alt="' + escHtml(stickerLabel) + '">'
+            + '<img class="log-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(stickerLabel)) + '" alt="' + escHtml(stickerLabel) + '" decoding="async">'
             + '</span>'
             + '<span class="log-thumb-id">' + escHtml(stickerLabel) + '</span>';
         } else {
@@ -3411,7 +3445,7 @@
           html += '<span style="color:var(--success);font-size:11px;font-weight:600;flex-shrink:0">喜欢 ' + pref.length + ' 张</span>';
           for (var pi = 0; pi < pref.length; pi++) {
             html += '<span class="pref-chip">'
-              + '<img class="pref-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(pref[pi])) + '" onerror="this.style.display=\'none\'" alt="">'
+              + '<img class="pref-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(pref[pi])) + '" decoding="async" onerror="this.style.display=\'none\'" alt="">'
               + '<button class="pref-x" data-act="remove" data-list="preferred" data-sticker="' + escHtml(pref[pi]) + '" title="从偏好中移除">×</button>'
               + '<button class="pref-del" data-act="delete-sticker" data-sticker="' + escHtml(pref[pi]) + '" title="删除这张表情包（从库中彻底删除）">删</button>'
               + '</span>';
@@ -3423,7 +3457,7 @@
           html += '<span style="color:var(--danger);font-size:11px;font-weight:600;flex-shrink:0">不喜欢 ' + veto.length + ' 张</span>';
           for (var vi = 0; vi < veto.length; vi++) {
             html += '<span class="pref-chip pref-chip-veto">'
-              + '<img class="pref-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(veto[vi])) + '" onerror="this.style.display=\'none\'" alt="">'
+              + '<img class="pref-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(veto[vi])) + '" decoding="async" onerror="this.style.display=\'none\'" alt="">'
               + '<button class="pref-x" data-act="remove" data-list="vetoed" data-sticker="' + escHtml(veto[vi]) + '" title="从排除中移除">×</button>'
               + '<button class="pref-del" data-act="delete-sticker" data-sticker="' + escHtml(veto[vi]) + '" title="删除这张表情包（从库中彻底删除）">删</button>'
               + '</span>';
@@ -3440,7 +3474,7 @@
             var did = dislikeEntries[di][0];
             var dcount = dislikeEntries[di][1];
             html += '<span class="pref-chip pref-chip-veto">'
-              + '<img class="pref-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(did)) + '" onerror="this.style.display=\'none\'" alt="">'
+              + '<img class="pref-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(did)) + '" decoding="async" onerror="this.style.display=\'none\'" alt="">'
               + '<span style="font-size:10px;color:var(--danger);font-weight:600" title="已累计不喜欢 ' + dcount + ' 次">×' + dcount + '</span>'
               + '<button class="pref-x" data-act="remove" data-list="dislikes" data-sticker="' + escHtml(did) + '" title="清除不喜欢次数">×</button>'
               + '<button class="pref-del" data-act="delete-sticker" data-sticker="' + escHtml(did) + '" title="删除这张表情包（从库中彻底删除）">删</button>'
@@ -3472,7 +3506,7 @@
           for (var fi = 0; fi < fitEntries.length; fi++) {
             var fe = fitEntries[fi];
             html += '<span class="pref-chip">'
-              + '<img class="pref-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(fe.id)) + '" onerror="this.style.display=\'none\'" alt="">'
+              + '<img class="pref-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(fe.id)) + '" decoding="async" onerror="this.style.display=\'none\'" alt="">'
               + '<span style="font-size:10px;color:var(--success);font-weight:600" title="在「' + escHtml(fe.context) + '」场景被夸过 ' + fe.count + ' 次很应景">×' + fe.count + '</span>'
               + '<button class="pref-x" data-act="remove-context-fit" data-sticker="' + escHtml(fe.id) + '" data-emotion="' + escHtml(fe.context) + '" title="移除这次应景记录">×</button>'
               + '<button class="pref-del" data-act="delete-sticker" data-sticker="' + escHtml(fe.id) + '" title="删除这张表情包（从库中彻底删除）">删</button>'
@@ -3504,7 +3538,7 @@
           for (var mi = 0; mi < misfitEntries.length; mi++) {
             var mfe = misfitEntries[mi];
             html += '<span class="pref-chip">'
-              + '<img class="pref-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(mfe.id)) + '" onerror="this.style.display=\'none\'" alt="">'
+              + '<img class="pref-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(mfe.id)) + '" decoding="async" onerror="this.style.display=\'none\'" alt="">'
               + '<span style="font-size:10px;color:#b0546e;font-weight:600" title="在「' + escHtml(mfe.context) + '」场景被说过 ' + mfe.count + ' 次不应景，只影响这个场景">×' + mfe.count + '</span>'
               + '<button class="pref-x" data-act="remove-context-misfit" data-sticker="' + escHtml(mfe.id) + '" data-emotion="' + escHtml(mfe.context) + '" title="移除这条不应景记录">×</button>'
               + '</span>';
@@ -3535,7 +3569,7 @@
         var entry = mfBucket[sid] || {};
         var count = Number(entry.count) || 0;
         unscopedHtml += '<span class="pref-chip">'
-          + '<img class="pref-thumb" src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(sid)) + '" onerror="this.style.display=\'none\'" alt="">'
+          + '<img class="pref-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(sid)) + '" decoding="async" onerror="this.style.display=\'none\'" alt="">'
           + '<span style="font-size:10px;color:#b0546e;font-weight:600" title="没记下情绪时点的不应景，对所有情绪都轻度生效">×' + count + '</span>'
           + '<button class="pref-x" data-act="remove-context-misfit" data-sticker="' + escHtml(sid) + '" data-emotion="未分场景" title="移除这条不应景记录">×</button>'
           + '</span>';
@@ -3550,7 +3584,7 @@
 
     $('pref-log').innerHTML = html;
     bindPreferenceActions();
-    
+    armLazyImages($('view-preferences'));
   }
 
   async function callPrefUpdate(body, onFail) {
@@ -6500,12 +6534,17 @@
     if (agentFitLogEl) {
       agentFitLogEl.addEventListener('click', function (e) {
         var btn = e.target.closest('[data-act="remove-agent-fit"]');
-        if (!btn) return;
-        callRemoveAgentFit({
-          agentId: btn.getAttribute('data-agent') || 'default',
-          emotion: btn.getAttribute('data-emotion') || '',
-          stickerId: btn.getAttribute('data-sticker') || '',
-        });
+        if (btn) {
+          callRemoveAgentFit({
+            agentId: btn.getAttribute('data-agent') || 'default',
+            emotion: btn.getAttribute('data-emotion') || '',
+            stickerId: btn.getAttribute('data-sticker') || '',
+          });
+          return;
+        }
+        // 备注超两行被折起来时，点一下看全文
+        var note = e.target.closest('.af-note');
+        if (note) note.classList.toggle('is-open');
       });
     }
 

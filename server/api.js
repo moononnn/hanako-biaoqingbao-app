@@ -785,6 +785,23 @@ export default async function registerRoutes(app, ctx) {
     return json({ ok: true, data: result, total: result.length });
   });
 
+  // 图片路由的热路径：以前每张图都要 readMeta() 把 stickers.json 整份读+解析一遍。
+  // 用 (mtime, size) 当指纹缓存 id→file 索引，图库一改就自动失效；只存文件名，不持有共享数组。
+  const stickerMetaPath = path.join(DATA_DIR, 'stickers.json');
+  let stickerFileIndexCache = null;
+  function stickerFileIndex() {
+    let stat = null;
+    try { stat = fs.statSync(stickerMetaPath); } catch {}
+    const stamp = stat ? stat.mtimeMs + ':' + stat.size : 'missing';
+    if (stickerFileIndexCache && stickerFileIndexCache.stamp === stamp) return stickerFileIndexCache.map;
+    const map = new Map();
+    for (const s of readMeta()) {
+      if (s && s.id && s.file) map.set(s.id, s.file);
+    }
+    stickerFileIndexCache = { stamp, map };
+    return map;
+  }
+
   // ═══ GET /api/image — 返回图片 ═══
   // id 带斜杠的是宿主表情包（<packId>/<file>）：那些图不在本应用目录里，
   // 裸 fs 读不到，只能走 sdk.resources 取字节。
@@ -798,13 +815,13 @@ export default async function registerRoutes(app, ctx) {
       c.header('Cache-Control', 'max-age=86400');
       return c.body(read.bytes);
     }
-    const s = readMeta().find(x => x.id === id);
-    if (!s) { c.status(404); return c.text('not found'); }
+    const file = stickerFileIndex().get(id);
+    if (!file) { c.status(404); return c.text('not found'); }
     try {
-      const filePath = safeStickerPath(STICKERS_DIR, s.file);
+      const filePath = safeStickerPath(STICKERS_DIR, file);
       if (!filePath) { c.status(404); return c.text('file not found'); }
       const data = fs.readFileSync(filePath);
-      const ext = s.file.split('.').pop().toLowerCase();
+      const ext = file.split('.').pop().toLowerCase();
       c.header('Content-Type', MIME_MAP[ext] || 'application/octet-stream');
       c.header('Cache-Control', 'max-age=86400');
       return c.body(data);
