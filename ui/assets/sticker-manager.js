@@ -3535,8 +3535,9 @@
         if (misfitEntries.length > 0) {
           html += '<div style="display:flex;align-items:center;gap:4px;margin-top:3px;flex-wrap:wrap">';
           html += '<span style="color:#b0546e;font-size:11px;font-weight:600;flex-shrink:0">不应景 ' + misfitEntries.length + ' 张</span>';
-          for (var mi = 0; mi < misfitEntries.length; mi++) {
-            var mfe = misfitEntries[mi];
+          // 这里不能再叫 mi：外层是按 mappingMeta 跑的 mi，var 同函数共享，内层一改就会把外层拨回去死循环
+          for (var mfi = 0; mfi < misfitEntries.length; mfi++) {
+            var mfe = misfitEntries[mfi];
             html += '<span class="pref-chip">'
               + '<img class="pref-thumb" data-src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(mfe.id)) + '" decoding="async" onerror="this.style.display=\'none\'" alt="">'
               + '<span style="font-size:10px;color:#b0546e;font-weight:600" title="在「' + escHtml(mfe.context) + '」场景被说过 ' + mfe.count + ' 次不应景，只影响这个场景">×' + mfe.count + '</span>'

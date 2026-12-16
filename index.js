@@ -657,7 +657,7 @@ export default defineApp(async (sdk) => {
       registerHostStickerRoutes(app, sdk);
 
       // 页面启动数据：App 版页面是静态的，改由页面自己来取（替代老版的服务端注入）
-      app.get("/api/boot", (c) => c.json({ ok: true, data: boot.buildBootData() }));
+      app.get("/api/boot", async (c) => c.json({ ok: true, data: await boot.buildBootData({ resources: sdk.resources, dataDir: sdk.dataDir }) }));
       /* #release-strip-start 构建发布包时这段会被删掉，见 scripts/build-release.mjs */
       // ⚠ 开发期验证入口：确认伙伴配图的投递链路通不通。发布前必须剃掉。
       app.post("/api/_dev/deliver-test", async (c) => {

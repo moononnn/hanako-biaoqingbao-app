@@ -22,7 +22,7 @@ import { readContextFeedback } from '../lib/context-feedback.js';
 import { listAgentFitNotes } from '../lib/agent-fit-notes.js';
 import { EXPORT_CONFIG_FILE_NAME, readLastExportDir, readAgentCatalog } from '../lib/sticker-transfer.js';
 import { listHostAgents } from '../lib/agent-name.js';
-import { readChahuahuiUsage, summarizeChahuahuiUsage } from '../lib/chahuahui-usage.js';
+import { readChahuahuiUsageAsync, summarizeChahuahuiUsage } from '../lib/chahuahui-usage.js';
 
 function readJson(name, fallback) {
   try {
@@ -32,7 +32,7 @@ function readJson(name, fallback) {
   }
 }
 
-export function buildBootData() {
+export async function buildBootData({ resources, dataDir } = {}) {
   const visionConfig = readVisionConfig();
   const textConfig = readTextConfig();
   const embeddingConfig = readEmbeddingConfig();
@@ -76,7 +76,8 @@ export function buildBootData() {
     __CONTEXT_FEEDBACK__: readContextFeedback({ dataDir: DATA_DIR }),
     __AGENT_FIT_NOTES__: listAgentFitNotes({ dataDir: DATA_DIR, limit: 200 }),
     __AGENT_NAMES__: agentNames,
-    __CHAHUAHUI_USAGE__: summarizeChahuahuiUsage(readChahuahuiUsage()),
+    // App 沙箱里裸 fs 读不到茶话会的 app-data，走宿主 resources 通道才拿得到
+    __CHAHUAHUI_USAGE__: summarizeChahuahuiUsage(await readChahuahuiUsageAsync({ resources, dataDir })),
     __EXPORT_CONFIG__: { dir: readLastExportDir(exportConfigPath, path.join(homedir(), 'Downloads')) },
   };
 }

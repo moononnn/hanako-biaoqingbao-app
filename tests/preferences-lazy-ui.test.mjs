@@ -43,6 +43,15 @@ test('伙伴配图自评：记录卡片化，方向标签柔和，备注可点�
   assert.ok(manager.includes("closest('.af-note')"), '备注点击应能展开全文');
 });
 
+test('偏好页渲染：同函数内的 var 循环变量不得重名（mi 被内层拨回会死循环）', () => {
+  const start = manager.indexOf('async function renderPreferences');
+  const end = manager.indexOf('async function callPrefUpdate(');
+  const seg = manager.slice(start, end);
+  const names = [...seg.matchAll(/for\s*\(\s*var\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]);
+  const dup = [...new Set(names.filter((name, i) => names.indexOf(name) !== i))];
+  assert.deepEqual(dup, [], '循环变量重名会被 var 当成同一个：' + dup.join(', '));
+});
+
 test('/api/image：按 stickers.json 指纹缓存 id→文件索引', () => {
   assert.ok(api.includes('stickerFileIndexCache'), '缺索引缓存');
   assert.ok(api.includes('stat.mtimeMs'), '缓存要按 mtime 失效');
