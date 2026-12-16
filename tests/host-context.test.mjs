@@ -140,6 +140,34 @@ test('Jev 旁路：走传入的宿主网络出口，而不是全局 fetch', asyn
   assert.equal(result.ok, true);
 });
 
+test('Jev 旁路：请求体里的 score 题必须带 criteria 数组（之前 2000 次全被 422 打回来）', async () => {
+  let body = null;
+  const ctx = {
+    network: {
+      fetch: async (url, init) => {
+        body = JSON.parse(init.body);
+        return { ok: true, status: 200, text: async () => JSON.stringify({ model: 'jev-latest', answers: {} }) };
+      },
+    },
+  };
+  const result = await runJevShadow({
+    state: '用户：在吗\n助手：在的',
+    actual: { decision: 'injected', has_emotion: true, emotion: '开心' },
+    agentId: 'hanako',
+    sessionId: 'sess-schema',
+    positive: true,
+    ctx,
+  });
+  assert.equal(result.ok, true);
+  assert.ok(body && body.questions, '没拿到请求体');
+  const score = body.questions.intensity;
+  assert.equal(score.type, 'score');
+  assert.ok(Array.isArray(score.criteria), 'score 题必须带 criteria 有序数组');
+  assert.ok(score.criteria.length >= 2 && score.criteria.length <= 10, 'criteria 是 2~10 档');
+  assert.ok(score.criteria.every((s) => typeof s === 'string' && s.trim()), '档位描述必须是非空字符串');
+  assert.ok(!/0=|1=/.test(String(score.instructions || '')), 'instructions 不该写档位数字（模型看不到）');
+});
+
 test('Jev 旁路：配置不全时直接跳过，不发请求', async () => {
   const backup = JSON.parse(
     (await import('node:fs')).readFileSync(path.join(dataDir, 'jev-config.json'), 'utf8'),
