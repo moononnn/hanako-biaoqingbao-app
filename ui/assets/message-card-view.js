@@ -99,6 +99,38 @@ function patchLanded(sticker, patch) {
     formatTagValue(field, stickerFieldValue(sticker, field)) === formatTagValue(field, patch[field]));
 }
 
+// 2026-12-17 - 卡片自己的请求也要有耐心上限：取记录、取图、取聊天记录以前都没有超时。
+// 07:16 现场四条请求发出去之后彻底没声音，卡片就停在「正在读取」上，直到下次重挂。
+// 超时算一种可重试的失败，load 的 catch 里换一拍再试；别的错照旧直接说原因。
+const FETCH_TIMEOUT_MS = 8000;
+const LOAD_RETRY_DELAYS = [1500, 4000];
+
+function fetchWithTimeout(route, init, timeoutMs = FETCH_TIMEOUT_MS) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const error = new Error('请求超时');
+      error.timeout = true;
+      reject(error);
+    }, timeoutMs);
+    let pending;
+    try { pending = Promise.resolve(hana.api.fetch(route, init)); } catch (error) { pending = Promise.reject(error); }
+    pending.then((response) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(response);
+    }, (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
+
 export function mountMessageCard({ showCaption = false } = {}) {
   const message = document.querySelector('.message');
   const image = document.getElementById('image');
@@ -153,6 +185,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
   let stoodDown = false;
   // v0.8.5 - 框被收成 0 高时的自愈节奏（见 checkClaim）。
   let lastHeightRecover = 0;
+  // 2026-12-17 - 请求超时后的重试账：只重试超时这种失败，最多两次。
+  let loadRetryTimer = null;
+  let loadRetryTries = 0;
   let config = { ...DEFAULT_CONFIG };
   // v0.1.29 - 内联聊天的状态。聊天不落盘：卡片被宿主重放（切窗口回来）时回到三键状态，
   // 聊天记录本来就在服务端会话里，收起或过期后重开会话，不假装还记得。
@@ -974,13 +1009,18 @@ export function mountMessageCard({ showCaption = false } = {}) {
     // 不主动释放，让 6 秒租约自然过期，误判的情况能自己长回来。
     if (!chromeLifecycleActive) return;
     // v0.8.5 - 宿主会把已经画好的卡收成 0 高（重挂、虚拟化回收、同一条消息挂两个实例之后的收尾）。
-    // 页面还活着的话，每轮顺手把真实高度再报一次；不复这一手，图就被埋在一个看不见的 0 高框里。
-    // 10 秒内只补一次，不跟宿主拉扯。
-    if (window.innerHeight < 24) {
+    // 2026-12-17 - 光看 `< 24` 不够：宿主给后台会话的流内卡实测只留 32px 高，图被压没了；
+    // 「视口比卡片内容矮一截」同样算塌，节流补报真实高度。
+    // 页面还活着的话，每轮顺手把真实高度再报一次；10 秒内只补一次，不跟宿主拉扯。
+    const neededHeight = measureHeight();
+    const viewportHeight = Number(window.innerHeight) || 0;
+    const squashed = viewportHeight < 24
+      || (viewportHeight > 0 && neededHeight > 0 && neededHeight - viewportHeight > 4);
+    if (squashed) {
       const now = Date.now();
       if (now - lastHeightRecover > 10000) {
         lastHeightRecover = now;
-        report('HEIGHT-RECOVER ' + (recordId || '-') + ' ih=' + Number(window.innerHeight || 0)
+        report('HEIGHT-RECOVER ' + (recordId || '-') + ' ih=' + viewportHeight + ' need=' + neededHeight
           + (stoodDown ? ' stood-down' : ''));
         // 已经让位的实例报尺寸会被 resize 里的 stoodDown 拦住，只能重新走一次认领。
         if (stoodDown) resumeClaim(); else resize(true);
@@ -1216,7 +1256,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       let result = null;
       const instance = encodeURIComponent(surfaceKey(context));
       for (const candidate of candidates) {
-        const response = await hana.api.fetch('/api/paper-plane-message?id=' + encodeURIComponent(candidate) + '&instance=' + instance + '&view=' + CLAIM_DIAGNOSTIC_VERSION);
+        const response = await fetchWithTimeout('/api/paper-plane-message?id=' + encodeURIComponent(candidate) + '&instance=' + instance + '&view=' + CLAIM_DIAGNOSTIC_VERSION);
         const payload = response.ok ? await response.json().catch(() => null) : null;
         if (payload?.ok && payload.data?.id === candidate) { result = payload; break; }
       }
@@ -1244,7 +1284,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       // 而那个默认标题本身就是投递时写死的 card.title。
       // 下面图到位后还会再设一次，那一坎负责用晚到的配置名（userName）校正。
       setCardHeader(cardTitleFor({ sender: result.data.sender, agentName: result.data.agentName, emotion: result.data.emotion, userName: config.userName }));
-      const picture = await hana.api.fetch('/api/paper-plane-message/image' + query);
+      const picture = await fetchWithTimeout('/api/paper-plane-message/image' + query);
       if (!picture.ok) throw new Error('这张图片已不可用');
       const blob = await picture.blob();
       if (current !== generation) return;
@@ -1267,11 +1307,12 @@ export function mountMessageCard({ showCaption = false } = {}) {
       setCardHeader(cardTitleFor({ sender: result.data.sender, agentName: result.data.agentName, emotion: result.data.emotion, userName: config.userName }));
       clearTimeout(reviveTimer);
       reviveTries = 0;
+      loadRetryTries = 0;
       status.textContent = '';
       status.dataset.retry = '';
       // v0.1.30 - 这张卡可能还留着上次没聊完的账，拉回来接上（没有记录不是错误）
       try {
-        const logResponse = await hana.api.fetch('/api/message-card/chat?id=' + encodeURIComponent(recordId));
+        const logResponse = await fetchWithTimeout('/api/message-card/chat?id=' + encodeURIComponent(recordId));
         const logPayload = logResponse.ok ? await logResponse.json().catch(() => null) : null;
         if (current !== generation) return;
         restoreChatLog(logPayload?.data || null);
@@ -1290,7 +1331,21 @@ export function mountMessageCard({ showCaption = false } = {}) {
       resetChatState();
       clearImage();
       syncChatEntry();
-      status.textContent = error?.message || '图片读取失败';
+      // 2026-12-17 - 取记录/取图超时：换一拍重来两次，别停在「正在读取」上等人切窗。
+      // 不是超时的失败照旧把原因说出来，不拿重试盖住真错误。
+      if (error?.timeout && loadRetryTries < LOAD_RETRY_DELAYS.length) {
+        const delay = LOAD_RETRY_DELAYS[loadRetryTries++];
+        const ticket = generation;
+        status.textContent = '这张图刚才没取到，马上重试…';
+        clearTimeout(loadRetryTimer);
+        loadRetryTimer = setTimeout(() => {
+          loadRetryTimer = null;
+          if (ticket !== generation) return;
+          load(context);
+        }, delay);
+      } else {
+        status.textContent = error?.message || '图片读取失败';
+      }
       resize(true);
     }
   }
@@ -1463,6 +1518,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
       const hasPicture = Boolean(imageUrl) && Boolean(image) && image.hidden === false;
       if (!hasPicture) resumeClaim();
       restoreCardHeader();
+      // 2026-12-17 - 宿主把卡放回前台时补报一次尺寸：后台会话里的流内卡会被宿主钳成矮框
+      // （实测 32px），光靠宿主重算不一定马上放回来。
+      resize(true);
     }
   });
   hana.surface.onContextChanged(load);

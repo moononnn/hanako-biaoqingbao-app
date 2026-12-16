@@ -406,6 +406,64 @@ test('框被压成 0 高时，页面还活着就自己把真实高度补报上�
   assert.ok(state.debugNotes.some(note => note.startsWith('HEIGHT-RECOVER')), '补报要留痕，下次还得靠它定位');
 });
 
+// 2026-12-17 现场：宿主给后台会话的流内卡只留 32px 高（不再是 0），图被压成一条线，
+// 而原来的自愈只认 < 24，刚好漏过去。视口比内容矮一截也要算塌。
+test('宿主只给 32px 矮框：视口比卡片内容矮也当塌了，补报真实高度', async () => {
+  const intervals = claimIntervals();
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA),
+    '', { width: 314, height: 316 }, '/_surface/owner/paper-plane-message.html', null, intervals);
+  await settle();
+  state.elements.image.naturalWidth = 600;
+  state.elements.image.naturalHeight = 400;
+  state.elements.image.events.load();
+  await settle();
+  const before = state.resizeRequests.length;
+  state.viewport.innerHeight = 32;
+  await intervals.tick();
+  await settle();
+  assert.ok(state.resizeRequests.length > before, '被压成 32 高也要补报真实高度');
+  const note = state.debugNotes.find(n => n.startsWith('HEIGHT-RECOVER'));
+  assert.ok(note, '补报要留痕');
+  assert.match(note, /ih=32/);
+});
+
+test('宿主把卡放回前台时补报一次尺寸（后台里卡片被压成矮框）', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA));
+  await settle();
+  state.lifecycleChange({ visible: false, active: false });
+  await settle();
+  const before = state.resizeRequests.length;
+  state.lifecycleChange({ visible: true, active: true });
+  await settle();
+  assert.ok(state.resizeRequests.length > before, '回到前台要补报一次真实尺寸');
+});
+
+test('取记录请求挂住时超时重试，不会永远停在「正在读取」上', async () => {
+  const timers = [];
+  let attempts = 0;
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => {
+    attempts++;
+    if (attempts === 1) return new Promise(() => {});   // 挂住不回
+    return response(idA);
+  }, '', { width: 314, height: 51 }, '/paper-plane-message.html',
+  (fn, ms) => { timers.push({ fn, ms, ran: false }); return timers.length; });
+  await settle();
+  assert.equal(state.elements.image.hidden, true, '第一次请求还挂着，图没出来');
+  const timeout = timers.find(t => t.ms === 8000 && !t.ran);
+  assert.ok(timeout, '挂住的请求要有超时定时器兜底');
+  timeout.ran = true;
+  timeout.fn();
+  await settle();
+  assert.match(state.elements.status.textContent, /重试/, '超时后要说正在重试');
+  const retry = timers.find(t => t.ms === 1500 && !t.ran);
+  assert.ok(retry, '超时后要安排重试');
+  retry.ran = true;
+  retry.fn();
+  await settle();
+  assert.equal(state.elements.image.hidden, false, '重试成功图要画出来');
+  assert.equal(state.elements.status.textContent, '');
+});
+
 // v0.8.5 - 切回来那一刻 iframe 常还是 0 宽，只靠 visibility/pageshow 会错过。
 // 宿主把 iframe 拉回聊天列只会改尺寸，所以尺寸变化也得算一个恢复信号。
 test('切回来时 iframe 还是 0 宽：尺寸回来后自己接住', async () => {
