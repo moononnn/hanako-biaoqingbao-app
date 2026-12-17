@@ -18,6 +18,7 @@
 - 修复（补充）：删过的图在卡片重载（切窗回来 / 重载 App）后又把图画回来了（卡片记录自带图副本，删除态只记在内存）。`/api/paper-plane-message` 现在带回 `stickerGone`（record.stickerId 已不在 stickers.json），卡片看到它直接进占位态，不拉图也不出菜单。
 - 修复：同一轮出两张图（本会话 + tigexing 窗口）。平台另注的「💡 这轮很适合配张表情图…花名：…」提醒也是 role:'user'，回合锚点把用户原话换成了提醒文本；隔了两分钟宽限后又放行了一张。现在回合锚点和 observer 的回合指纹都跳过这种提醒，同一轮不会再发第二张。
 - 修复：卡片右键点「聊聊」经常先弹出面板又被表情包图片盖住，多点几次才稳。面板一开图隐下去、宿主把框从 316 拉到 352 会触发 resize，旧的 VIEWPORT-RECOVER 只看「该有图却没图」就 resumeClaim → load → resetChatState 把面板重置掉。现在面板开着时 resumeClaim / load / resize 自愈 / lifecycle 恢复都不再重认领，面板不再被盖。
+- 诊断：卡片加唤醒记录。`visibilitychange` 记 `VIS <记录> hidden=0/1 ih=…`，`pageshow` 记 `PAGESHOW … persisted=…`，`pagehide` 记 `PAGEHIDE …`（keepalive 上报，页面正在卸载也能送出去）。用于分辨旧卡 iframe 没声了是被宿主藏了、冻结了，还是直接销毁了。
 
 ## 已归档
 

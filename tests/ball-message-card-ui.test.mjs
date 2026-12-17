@@ -314,6 +314,22 @@ test('pagehide releases its own lease, pageshow reclaims instead of taking the b
   assert.ok(state.calls.filter(call => call.route.startsWith('/api/paper-plane-message?id=')).length > before);
 });
 
+test('唤醒记录：visibilitychange / pageshow / pagehide 各留一条，带记录号与视口高', async () => {
+  // 2026-12-17：sess_0mxqzkvoj 的旧卡 iframe 停摆后一行日志没有，分不清被藏、被冻结还是被销毁。
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA, '', 'session-one'),
+    '', { width: 314, height: 316 }, '/_surface/owner/paper-plane-message.html');
+  await settle();
+  state.visibilityChange(true);
+  state.visibilityChange(false);
+  state.windowEvent('pagehide');
+  state.windowEvent('pageshow');
+  await settle();
+  assert.ok(state.debugNotes.some(note => note.startsWith('VIS ' + idA + ' hidden=1')));
+  assert.ok(state.debugNotes.some(note => note.startsWith('VIS ' + idA + ' hidden=0')));
+  assert.ok(state.debugNotes.some(note => note.startsWith('PAGEHIDE ' + idA + ' ih=')));
+  assert.ok(state.debugNotes.some(note => note.startsWith('PAGESHOW ' + idA + ' ih=')));
+});
+
 test('resume with delayed identity uses verified context only for the same session', async () => {
   const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA),
     '', { width: 314, height: 51 }, '/_surface/owner/paper-plane-message.html');

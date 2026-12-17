@@ -998,8 +998,11 @@ export function mountMessageCard({ showCaption = false } = {}) {
       context?.slot ?? null, location.pathname, params, hash, found.join(',')].join(' | ');
   }
 
-  function report(note) {
-    try { hana.api.fetch('/api/message-card-context?note=' + encodeURIComponent(note)).catch(() => {}); } catch { /* 上报失败不影响卡片 */ }
+  function report(note, keepalive = false) {
+    try {
+      const init = keepalive ? { keepalive: true } : undefined;
+      hana.api.fetch('/api/message-card-context?note=' + encodeURIComponent(note), init).catch(() => {});
+    } catch { /* 上报失败不影响卡片 */ }
   }
 
   // surface URL 是 /_surface/<独立身份>/paper-plane-message.html，文件名不是身份。
@@ -1634,11 +1637,14 @@ export function mountMessageCard({ showCaption = false } = {}) {
   // v0.1.32 - 重新可见时如果还没认领记录（重载 App / 换对话回来常见的状态），
   // 直接重置重试次数并立刻重跑一次：宿主这时通常刚好把身份补上了。
   document.addEventListener('visibilitychange', () => {
+    // 2026-12-17 - 唤醒记录：sess_0mxqzkvoj 那张卡 iframe 停摆后一行日志都没了，分不清是页面被藏、被冻结还是被销毁。
+    report('VIS ' + (recordId || '-') + ' hidden=' + (document.hidden ? 1 : 0) + ' ih=' + Number(window.innerHeight || 0));
     if (document.hidden) { generation++; invalidateHeader(); releaseClaim(); clearImage(); return; }
     resumeClaim();
   });
-  window.addEventListener('pageshow', () => {
+  window.addEventListener('pageshow', (event) => {
     chromePageHidden = false;
+    report('PAGESHOW ' + (recordId || '-') + ' ih=' + Number(window.innerHeight || 0) + ' persisted=' + (event?.persisted ? 1 : 0));
     resumeClaim();
   });
   // 宿主切窗隐藏 iframe 时 document.hidden 可以不变；只在不可用→可用边沿补一次标题。
@@ -1668,7 +1674,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
   report(describeContext(hana.surface.getContext(), candidateIds(hana.surface.getContext()), 'BOOT'));
   startClaimChecks();
   load(hana.surface.getContext());
-  window.addEventListener('pagehide', () => {
+  window.addEventListener('pagehide', (event) => {
+    // keepalive：页面就要走了，普通 fetch 可能来不及送出去；这条是判断“被销毁还是被藏起来”的关键一票。
+    report('PAGEHIDE ' + (recordId || '-') + ' ih=' + Number(window.innerHeight || 0) + ' persisted=' + (event?.persisted ? 1 : 0), true);
     chromePageHidden = true;
     generation++;
     invalidateHeader();
