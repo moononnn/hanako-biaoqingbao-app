@@ -1122,10 +1122,11 @@
   // ── 列表缩略图（v0.10.x 内存优化）──
   // 图库 361 张原图盘上 458MB，按原始尺寸全解码约 1.5GB（动图按帧更多）。
   // 卡片只显示 180~220px 的方图，没必要把整张原图解码进内存：滚到附近才取原图，
-  // 在本地画布裁成 320px 方图（WebP，一张几十 KB），解码原图那一瞬间的大块内存随即释放；
+  // 在本地画布裁成 480px 方图（WebP，一张几十 KB），解码原图那一瞬间的大块内存随即释放；
+  // 480px 是卡片显示尺寸的 2 倍多（高分屏下也不糊），肉眼跟原图一个样。
   // 点开看大图和编辑里还是拉原图。动图（data-full="1"）不走缩略图，直接挂原图照常动：
   // 动图是她的心头好，列表里变静帧不如不动；内存靠进视口才加载 + 离远了摘 src 控住。
-  var THUMB_EDGE = 320;
+  var THUMB_EDGE = 480;
   var thumbCache = new Map(); // stickerId -> Promise<string>（失败回退原图直链）
   var thumbObserver = null;
   var thumbReleaseObserver = null;
@@ -1153,7 +1154,7 @@
           canvas.toBlob(function (outBlob) {
             if (!outBlob) { reject(new Error('toBlob failed')); return; }
             resolve(URL.createObjectURL(outBlob));
-          }, 'image/webp', 0.82);
+          }, 'image/webp', 0.86);
         } catch (err) {
           try { if (bitmap.close) bitmap.close(); } catch (e) {}
           reject(err);

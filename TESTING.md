@@ -7,7 +7,7 @@
 - 新增 `tests/gallery-thumb-ui.test.mjs`（6 项静态回归；真实 WebView 的加载时序与内存数字要实机看）。
 
 ### 本版钉住的行为
-- 图库主网格、首页「最近入库」、分组详情的静态图不再 `<img src>` 直拉原图：带 `data-thumb-id`，滚到视口前 300px 才取原图，在本地用 `createImageBitmap` + canvas 裁成 320px 方图 WebP；离视口 1200px 以上摘掉 `src`。
+- 图库主网格、首页「最近入库」、分组详情的静态图不再 `<img src>` 直拉原图：带 `data-thumb-id`，滚到视口前 300px 才取原图，在本地用 `createImageBitmap` + canvas 裁成 480px 方图 WebP；离视口 1200px 以上摘掉 `src`。
 - 缩略图按 id 缓存，失败或无 `createImageBitmap` 时回退原图直链（不会空卡片）。
 - 点开看大图仍拉原图（动图照常动），关掉时释放 `src`。
 - 动图（gif）不走缩略图：卡片带 `data-full="1"`，列表里直接挂原图照常动（不再有静帧角标），同样进视口才加载、离远了摘 `src`。
