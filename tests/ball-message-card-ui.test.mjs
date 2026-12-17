@@ -34,8 +34,12 @@ function fakeElement(height = 0, natural = { naturalWidth: 600, naturalHeight: 4
 
 function ui(context, fetch, initialSearch = '', viewport = { width: 314, height: 51 }, pathname = '/paper-plane-message.html', timers = null, intervals = null, chromeSet = null, initialLifecycle = { visible: true, active: true }, displayConfig = null) {
   const elements = Object.fromEntries(['image', 'caption', 'card-head', 'status', 'fb-toast',
-    'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-chat']
+    'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-chat', 'ctx-del',
+    'del-confirm', 'del-yes', 'del-no', 'deleted-note']
     .map(key => [key, fakeElement(key === 'message' ? 240 : 0)]));
+  // 页面里确认条和删后占位是 hidden 开局，测试夹具跟着走
+  elements['del-confirm'].hidden = true;
+  elements['deleted-note'].hidden = true;
   const message = fakeElement(240);
   let onContext;
   let onLifecycle;
@@ -622,6 +626,65 @@ test('late reply from previous binding cannot replace current caption/image', as
   await settle();
   assert.equal(state.elements.caption.textContent, 'new');
   assert.equal(state.elements.image.hidden, false);
+});
+
+test('右键「删除」先弹确认条不直接删；确认后才发删除并换成删后占位', async () => {
+  // 2026-12-17 - 删除是不可撤销的硬操作，跟那几个反馈键不是一回事：
+  // 先问一句，确认了才打 /api，删完卡片自己收成占位，不留破图。
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, (route, init) => {
+    if (route === '/api' && init?.method === 'POST') return { ok: true, json: async () => ({ ok: true, message: '已删除' }) };
+    return response(idA);
+  });
+  state.elements['ctx-menu'].hidden = true;
+  await settle();
+  const menuEvent = { preventDefault() {}, stopPropagation() {}, clientX: 5, clientY: 5 };
+  state.elements.image.events.contextmenu(menuEvent);
+  assert.equal(state.elements['ctx-menu'].hidden, false, '右键先出菜单');
+  state.elements['ctx-del'].events.click();
+  assert.equal(state.elements['del-confirm'].hidden, false, '点删除先弹确认条');
+  assert.ok(!state.calls.some(call => call.route === '/api'), '还没确认，不能发删除请求');
+  state.elements['del-yes'].events.click();
+  await settle();
+  const posted = state.calls.find(call => call.route === '/api');
+  assert.ok(posted, '确认后要打删除接口');
+  assert.deepEqual(JSON.parse(posted.init.body), { action: 'delete', id: 'stk-one' });
+  assert.equal(state.elements['del-confirm'].hidden, true);
+  assert.equal(state.elements['deleted-note'].hidden, false, '删完换成占位');
+  assert.equal(state.elements.image.hidden, true, '原图不再留在卡片上');
+  assert.equal(state.elements['fb-toast'].textContent, '已从图库删除');
+  state.elements['ctx-menu'].hidden = true;
+  state.elements.image.events.contextmenu(menuEvent);
+  assert.equal(state.elements['ctx-menu'].hidden, true, '删完右键不再出菜单');
+});
+
+test('确认条点「算了」：收起确认条，什么都不删', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA));
+  await settle();
+  state.elements['ctx-menu'].hidden = true;
+  state.elements.image.events.contextmenu({ preventDefault() {}, stopPropagation() {}, clientX: 5, clientY: 5 });
+  state.elements['ctx-del'].events.click();
+  assert.equal(state.elements['del-confirm'].hidden, false);
+  state.elements['del-no'].events.click();
+  assert.equal(state.elements['del-confirm'].hidden, true);
+  assert.ok(!state.calls.some(call => call.route === '/api'), '没确认就不发任何删除请求');
+  assert.equal(state.elements['deleted-note'].hidden, true, '图片还在，不能变成占位');
+});
+
+test('删除失败：确认条留着，吐回原因，图不动', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, (route, init) => {
+    if (route === '/api' && init?.method === 'POST') return { ok: true, json: async () => ({ ok: false, error: '未找到' }) };
+    return response(idA);
+  });
+  await settle();
+  state.elements.image.hidden = false;
+  state.elements['ctx-menu'].hidden = true;
+  state.elements.image.events.contextmenu({ preventDefault() {}, stopPropagation() {}, clientX: 5, clientY: 5 });
+  state.elements['ctx-del'].events.click();
+  state.elements['del-yes'].events.click();
+  await settle();
+  assert.equal(state.elements['deleted-note'].hidden, true, '没删成不能变占位');
+  assert.equal(state.elements['del-confirm'].hidden, false, '确认条留着能再试');
+  assert.match(state.elements['fb-toast'].textContent, /没删掉/);
 });
 
 test('feedback buttons post the tapped kind for this card record', async () => {

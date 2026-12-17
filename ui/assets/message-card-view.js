@@ -154,6 +154,12 @@ export function mountMessageCard({ showCaption = false } = {}) {
   const ctxNeg = document.getElementById('ctx-neg');
   const ctxMisfit = document.getElementById('ctx-misfit');
   const ctxChat = document.getElementById('ctx-chat');
+  // 2026-12-17 - 右键菜单尾部的「删除」+ 卡片里自己的确认条与删后占位
+  const ctxDel = document.getElementById('ctx-del');
+  const delConfirm = document.getElementById('del-confirm');
+  const delYes = document.getElementById('del-yes');
+  const delNo = document.getElementById('del-no');
+  const deletedNote = document.getElementById('deleted-note');
 
   let generation = 0;
   let binding = '';
@@ -205,6 +211,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
   let chatHasLog = false;
   let chatSettled = false;
   let ctxOpen = false;
+  // 2026-12-17 - 原图已经从图库删掉：卡片停在占位态，右键不再出菜单，重新认领也不再拉图。
+  let deleted = false;
+  let deleteBusy = false;
 
   // 尺寸档位与反馈按钮开关都读同一份显示配置（偏好设置 → 配图卡片）。
   // 读不到就用默认值：卡片照常显示，不让配置读失败拖累图片。
@@ -295,6 +304,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
     parts.push(elementHeight(caption));
     // v0.8.3 - 入口行和常驻三键都删了，高度只剩图片、配文与状态行。
     parts.push(elementHeight(status));
+    // 2026-12-17 - 删除确认条和删后占位也是卡片里的流式内容，不计进高度就会被宿主裁掉。
+    parts.push(elementHeight(delConfirm));
+    parts.push(elementHeight(deletedNote));
     const visible = parts.filter(part => part > 0);
     if (!visible.length) return 0;
     // .message 是 flex column、gap 8px：可见子元素之间各留一道。
@@ -1186,6 +1198,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
   async function load(context) {
     await configReady;
     const candidates = candidateIds(context);
+    // 2026-12-17 - 这张图已经删了：占位态不能被重新认领冲掉（重拉只会得到已不可用）。
+    if (deleted && (!candidates.length || candidates.includes(recordId))) {
+      restoreCardHeader(); resize(true); return;
+    }
     const incomingSession = context?.embeddedSessionId || context?.originSessionId || '';
     // v0.8.4 - 切窗回来时 resumeClaim 会先 clearImage 再 load（旧持有者不能凭缓存直接重画）。
     // 那之后「图还在」就不能再当成已加载的证明：短路返回会让这张卡永远空着，
@@ -1268,6 +1284,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
     recordId = id;
     chatStickerId = '';
     resetChatState();
+    resetDeletedState();
     const current = ++generation;
     imagePending = true;
     showToast('');
@@ -1408,6 +1425,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function openContextMenu(event) {
     if (!ctxMenu || !ctxPos) return;
+    if (deleted) return;
     const canFeedback = Boolean(chatStickerId);
     const canChat = Boolean(chatStickerId) && !chatOpen;
     if (!canFeedback && !canChat) return;
@@ -1438,6 +1456,82 @@ export function mountMessageCard({ showCaption = false } = {}) {
     ctxOpen = false;
   }
 
+  // ═══════ 删除这张图（2026-12-17） ═══════
+  // 右键菜单只负责叫出确认条；真正发删除得点确认。删完卡片换成占位，不留破图。
+  function resetDeletedState() {
+    deleted = false;
+    deleteBusy = false;
+    if (delConfirm) delConfirm.hidden = true;
+    if (deletedNote) deletedNote.hidden = true;
+    setDeleteBusyUi(false);
+  }
+
+  function setDeleteBusyUi(busy) {
+    if (delYes) {
+      delYes.disabled = busy;
+      const label = typeof delYes.querySelector === 'function' ? delYes.querySelector('span') : null;
+      if (label) label.textContent = busy ? '正在删除…' : '删掉这张图';
+      else delYes.textContent = busy ? '正在删除…' : '删掉这张图';
+    }
+    if (delNo) delNo.disabled = busy;
+  }
+
+  function openDeleteConfirm() {
+    if (!chatStickerId || deleted || deleteBusy) return;
+    if (!delConfirm) return;
+    setDeleteBusyUi(false);
+    delConfirm.hidden = false;
+    resize(true);
+    if (delNo && typeof delNo.focus === 'function') delNo.focus();
+  }
+
+  function closeDeleteConfirm() {
+    if (!delConfirm || delConfirm.hidden) return;
+    delConfirm.hidden = true;
+    resize(true);
+  }
+
+  function applyDeletedState() {
+    deleted = true;
+    deleteBusy = false;
+    if (delConfirm) delConfirm.hidden = true;
+    // 原图都没了，對著它聊图也没意义，聊图面板直接收起来
+    if (chatOpen) closeChat();
+    chatStickerId = '';
+    feedback = null;
+    feedbackKind = null;
+    resetChatState();
+    clearImage();
+    if (caption) caption.textContent = '';
+    if (deletedNote) deletedNote.hidden = false;
+    if (status) { status.textContent = ''; status.dataset.retry = ''; }
+    setDeleteBusyUi(false);
+    syncContextMenu();
+    resize(true);
+  }
+
+  async function confirmDelete() {
+    if (!chatStickerId || deleted || deleteBusy) return;
+    const id = chatStickerId;
+    deleteBusy = true;
+    setDeleteBusyUi(true);
+    try {
+      const response = await hana.api.fetch('/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', id }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!result?.ok) throw new Error(result?.error || '删除没成功');
+      applyDeletedState();
+      showToast('已从图库删除');
+    } catch (error) {
+      deleteBusy = false;
+      setDeleteBusyUi(false);
+      showToast('没删掉：' + (error?.message || '出错了'), true);
+    }
+  }
+
   image?.addEventListener('contextmenu', openContextMenu);
   // v0.8.4 - 重试条上的唯一操作：点一下重新走认领与取图。
   status?.addEventListener('click', () => {
@@ -1452,13 +1546,16 @@ export function mountMessageCard({ showCaption = false } = {}) {
   ctxNeg?.addEventListener('click', () => { closeContextMenu(); sendFeedback('negative'); });
   ctxMisfit?.addEventListener('click', () => { closeContextMenu(); sendFeedback('misfit'); });
   ctxChat?.addEventListener('click', () => { closeContextMenu(); openChat(); });
+  ctxDel?.addEventListener('click', () => { closeContextMenu(); openDeleteConfirm(); });
+  delYes?.addEventListener('click', () => confirmDelete());
+  delNo?.addEventListener('click', () => closeDeleteConfirm());
   document.addEventListener('pointerdown', (event) => {
     if (!ctxOpen || !ctxMenu || typeof ctxMenu.contains !== 'function') return;
     if (ctxMenu.contains(event.target)) return;
     closeContextMenu();
   }, true);
   window.addEventListener('blur', closeContextMenu);
-  window.addEventListener('keydown', (event) => { if (event?.key === 'Escape') closeContextMenu(); });
+  window.addEventListener('keydown', (event) => { if (event?.key === 'Escape') { closeContextMenu(); closeDeleteConfirm(); } });
   document.addEventListener('wheel', closeContextMenu, { passive: true });
   window.addEventListener('resize', closeContextMenu);
   // v0.8.5 - 宿主把 iframe 从 0 宽拉回聊天列时只会改尺寸，不会补推上下文：
