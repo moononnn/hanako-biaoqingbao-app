@@ -657,6 +657,22 @@ test('右键「删除」先弹确认条不直接删；确认后才发删除并�
   assert.equal(state.elements['ctx-menu'].hidden, true, '删完右键不再出菜单');
 });
 
+test('图库已删掉的图：卡片重载后直接回占位态，不再拉图也不给菜单', async () => {
+  // 2026-12-17：10:03 在卡片里删了 stk_409，10:08 重载 App 后那张卡又把图画回来了——
+  // 卡片记录里有自己的图副本，「已删除」只记在内存里活不过重载。现在接口带 stickerGone，重载也回占位。
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, (route) => {
+    if (route.startsWith('/api/paper-plane-message?')) return response(idA, '', 'session-one', { stickerGone: true });
+    return response(idA);
+  });
+  await settle();
+  assert.equal(state.elements['deleted-note'].hidden, false, '占位条出来');
+  assert.equal(state.elements.image.hidden, true, '不再画图');
+  assert.ok(!state.calls.some(call => call.route.startsWith('/api/paper-plane-message/image')), '连图都不该去拉');
+  state.elements['ctx-menu'].hidden = true;
+  state.elements.image.events.contextmenu({ preventDefault() {}, stopPropagation() {}, clientX: 5, clientY: 5 });
+  assert.equal(state.elements['ctx-menu'].hidden, true, '右键不再出菜单');
+});
+
 test('确认条点「算了」：收起确认条，什么都不删', async () => {
   const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA));
   await settle();

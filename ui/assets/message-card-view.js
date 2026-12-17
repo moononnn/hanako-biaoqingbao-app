@@ -1312,6 +1312,17 @@ export function mountMessageCard({ showCaption = false } = {}) {
       claimToken = result.data.claimToken || null;
       if (result.data.duplicate) { collapseSelf('同一张图别处已经在画'); return; }
       stoodDown = false;
+      // 2026-12-17 - 图库那边已经删掉了：卡片重载后也直接回占位态，不再拉图、不再给右键菜单。
+      if (result.data.stickerGone) {
+        boundSessionId = sessionId;
+        recordId = result.data.id;
+        chatStickerId = '';
+        chromeLifecycleActive = headerLifecycleIsActive(hana.lifecycle?.getSnapshot?.());
+        setCardHeader(cardTitleFor({ sender: result.data.sender, agentName: result.data.agentName, emotion: result.data.emotion, userName: config.userName }));
+        applyDeletedState();
+        report(describeContext(context, candidates, 'GONE:' + recordId));
+        return;
+      }
       // 标题要不要上报，取决于宿主说这张卡现在可不可见。这个值在页面刚开时拍一次快照，
       // 此后只有宿主发变化事件才更新；宿主不发，它就永远停在旧值、标题也永远发不出去。
       // 能拿到记录本身就说明这张卡正在工作，此时拿最新快照重算一次。
