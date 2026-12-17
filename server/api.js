@@ -3724,9 +3724,9 @@ const GALLERY_SORT_MODES = ['added_desc', 'added_asc', 'tagged_desc', 'descripti
         latest: latestTag,
         hasUpdate,
         updateUrl: hasUpdate ? `https://github.com/${REPO}/releases/tag/${tags[0].name}` : null,
-        // 直连 Release 附件（不是源码 archive）：附件名固定为 biaoqingbao-app-<tag>.zip，
-        // 见 PUBLISHING.md 的固定顺序第 7 条，改名会让这个链接失效。
-        downloadUrl: hasUpdate ? `https://github.com/${REPO}/releases/download/${tags[0].name}/biaoqingbao-app-${tags[0].name}.zip` : null,
+        // 直连 Release 附件（不是源码 archive）：用 Hana 官方包名 app-biaoqingbao-app-<版本>.zip，
+        // 见 PUBLISHING.md；旧名 biaoqingbao-app-v<版本>.zip 的兼容别名已停用。
+        downloadUrl: hasUpdate ? `https://github.com/${REPO}/releases/download/${tags[0].name}/app-biaoqingbao-app-${latestTag}.zip` : null,
         repoUrl: `https://github.com/${REPO}`,
         releaseBody,
         message: hasUpdate

@@ -12,7 +12,7 @@
 
 普通发布不强制 Builder review/install/upgrade，也不要求卸载重装或真实数据迁移。功能声明以本人实机已测场景为限：有验收时捕获的 `files` 指纹就按指纹核验；无指纹时须有本人原会话 `reference` 且 `observedVersion` 等于本版，才可记录该场景通过并标记 `reuse=reported-scenario-only`。该记录不得跨后续代码改动复用或冒称全应用通过；完整安装/迁移无证据不得宣称通过。副本内容变换仍须对应 `releaseTests`；验证复用仅限源码、测试、依赖、检查命令、相关验证器及运行环境完全一致。Notes 或审批策略脚本变更不触发业务重测；官方打包器/发布规则变化只重核包。README 与 `manifest.description` 不因版本号或功能更新自动改写；但**这次改动有没有让 README 里的事实描述过时，必须在动手发布之前逐条核过并请示作者**，见「发布前必须做的事」第 7 条。实质安装/权限差异如实记录，不因此自动改稿。唯一发布包仍为官方 ZIP + entry。
 
-本项目应用内更新器硬编码 `biaoqingbao-app-v<version>.zip`，由 `package.compatibilityAliases` 生成与官方 ZIP 字节相同的兼容别名；别名不是第二种包，官方名与别名的 SHA-256 必须相同。
+本项目应用内更新器的下载链接直接用官方包名 `app-biaoqingbao-app-<version>.zip`，不再申请 `biaoqingbao-app-v<version>.zip` 兼容别名；Release 附件只传官方 ZIP、entry 和 GitHub 自动生成的源码包。
 
 ## 市场登记材料（2026-12-15 起，统一用发布小工坊通用工具）
 
@@ -44,7 +44,7 @@
 
 ### 应用内更新器的兼容附件名
 
-`server/api.js` 的更新链接仍请求 `biaoqingbao-app-v<version>.zip`。小工坊在 `package.compatibilityAliases` 中为官方 ZIP 生成该旧文件名；它与 `app-biaoqingbao-app-<version>.zip` 必须字节完全相同、SHA-256 完全相同，不另建第二种内容包。`scripts/build-release.mjs` 不再作为本版 Release 打包入口；不得单独重打一个内容不同的旧包。
+`server/api.js` 的更新链接指向官方包 `app-biaoqingbao-app-<version>.zip`；`package.compatibilityAliases` 已从项目配置里移除，发布不再生成旧名 `biaoqingbao-app-v<version>.zip` 别名。`scripts/build-release.mjs` 不再作为本版 Release 打包入口；不得单独重打一个内容不同的旧包。
 
 ## 版本与账本
 
@@ -85,7 +85,7 @@
 2. 整理真实待发条目进 `CHANGELOG.md`，按项目契约定版本；README 版本行不作为阻断项，但**正文事实是否过时必须在发布前核并请示**（「发布前必须做的事」第 7 条），不得因为「不自动改」就跳过后改。
 3. 定版并稳定便携 cloud 配置，部署 workflow，执行 `notes` → `preflight` → 最终 `verify`。preflight 批量核本地隐私、Git 字节漂移、云配置与 `.cloud-build`/`.github` workflow/payload 跟踪；云上传前须显式执行一次。随后 commit/push 准确源码与 workflow/config，等待准确 CI 和候选构建，下载并 `import`。Cloud 模块未部署/不可用时才本地 `pack` 备用。
 4. 对最终官方 ZIP + entry 做机器核验，再由独立伙伴完成并记录 `packageReview`，绑定 ZIP/entry 指纹并填写 `status`、`method`、`scope`、`actual`、`time`、`reviewer`、`independent=true`；不要求 Builder review/install/upgrade 或卸载重装。功能只按本人实机已测场景记述；副本内容变换仍须 `releaseTests`。迁移风险先静态核与合成数据测试，真实数据操作另行授权。
-5. 达到 freeze 门槛后打 tag、创建 GitHub Release，上传官方 ZIP + entry 及 `biaoqingbao-app-v<version>.zip` 字节相同的兼容别名；回下载每个 ZIP 并确认 SHA-256 相同且与 entry 一致，再登记市场（先按上面「市场登记材料」从发布小工坊模板起草并通过通用校验脚本）。
+5. 达到 freeze 门槛后打 tag、创建 GitHub Release，只上传官方 ZIP + entry（不再上传 `biaoqingbao-app-v<version>.zip` 兼容别名）；回下载每个 ZIP 并确认 SHA-256 与 entry 一致，再登记市场（先按上面「市场登记材料」从发布小工坊模板起草并通过通用校验脚本）。
 
 完整阶段与 Cloud Runner 校验见小工坊 `WORKFLOW.md`。用户说“推送表情包应用”按已核实变更事实和项目分档执行：功能级改动走完整 Release + 市场登记；经核实的纯小改动按轻量档 push+tag，不再为普通档位选择重复确认。
 
