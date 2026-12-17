@@ -68,6 +68,9 @@ img{max-height:min(320px, calc(100vh - 12px))}
 /* v0.8.3 - 菜单改成横排图标块：不是一列文字条目，而是五个小方块，图标在上文字在下。
    一行排完，总高 60 出头，比竖排列表轻得多，也不会盖住太多图。 */
 .ctx-menu{position:fixed;z-index:9999;display:flex;flex-wrap:wrap;gap:2px;padding:7px;max-width:calc(100vw - 12px);border:1px solid #e8f1ec;border-radius:14px;background:#fffdfa;box-shadow:0 10px 24px rgba(64,91,80,.16)}
+/* 2026-12-17 - 小图卡片的 iframe 只有图那么大，浮层菜单会被宿主框裁掉：
+   放不下时退成卡片内一下块，自动换行居中，宿主框跟着撑高；关掉再缩回去。 */
+.ctx-menu.ctx-inline{position:static;left:auto;top:auto;box-sizing:border-box;width:100%;max-width:100%;justify-content:center;box-shadow:0 4px 12px rgba(64,91,80,.10)}
 .ctx-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:44px;padding:6px 2px;border:0;border-radius:10px;background:transparent;color:#4a6b5c;font:inherit;font-size:10.5px;line-height:1;cursor:pointer;transition:background .12s,color .12s,transform .12s}
 .ctx-tile:hover{background:#f1f8f3;transform:translateY(-1px)}
 .ctx-tile svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}

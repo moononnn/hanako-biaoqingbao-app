@@ -307,6 +307,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
     // 2026-12-17 - 删除确认条和删后占位也是卡片里的流式内容，不计进高度就会被宿主裁掉。
     parts.push(elementHeight(delConfirm));
     parts.push(elementHeight(deletedNote));
+    // 2026-12-17 - 小图卡片上菜单退成卡片内块时，菜单高度也算进卡片，不然宿主框装不下它。
+    if (ctxOpen && ctxMenu && !ctxMenu.hidden && ctxMenu.classList.contains('ctx-inline')) parts.push(elementHeight(ctxMenu));
     const visible = parts.filter(part => part > 0);
     if (!visible.length) return 0;
     // .message 是 flex column、gap 8px：可见子元素之间各留一道。
@@ -1455,14 +1457,28 @@ export function mountMessageCard({ showCaption = false } = {}) {
     event.preventDefault();
     event.stopPropagation();
     syncContextMenu();
+    // 2026-12-17 - 小图卡片的 iframe 只有图那么大，浮层菜单（约 301×60）摆出来会被宿主框裁掉：
+    // 先把浮层量一下，视口放不下就退成卡片内一块（flex 自动换行居中），并补报高度让宿主框撑高。
+    ctxMenu.classList.remove('ctx-inline');
     ctxMenu.hidden = false;
     ctxMenu.style.visibility = 'hidden';
     ctxMenu.style.left = '0px';
     ctxMenu.style.top = '0px';
     const box = ctxMenu.getBoundingClientRect();
     const pad = 6;
-    const vw = window.innerWidth || 0;
-    const vh = window.innerHeight || 0;
+    const vw = Number(window.innerWidth) || 0;
+    const vh = Number(window.innerHeight) || 0;
+    const menuW = Number(box?.width) > 0 ? Number(box.width) : 301;
+    const menuH = Number(box?.height) > 0 ? Number(box.height) : 60;
+    if (vw > 0 && (menuW + pad * 2 > vw || menuH + pad * 2 > vh)) {
+      ctxMenu.classList.add('ctx-inline');
+      ctxMenu.style.left = '';
+      ctxMenu.style.top = '';
+      ctxMenu.style.visibility = '';
+      ctxOpen = true;
+      resize(true);
+      return;
+    }
     let x = Number(event.clientX) || 0;
     let y = Number(event.clientY) || 0;
     if (x + box.width + pad > vw) x = Math.max(pad, x - box.width);
@@ -1475,8 +1491,11 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function closeContextMenu() {
     if (!ctxMenu || !ctxOpen) return;
+    const wasInline = ctxMenu.classList.contains('ctx-inline');
     ctxMenu.hidden = true;
     ctxOpen = false;
+    // 菜单展开时把卡片撑高了，收起时得把高度报回去。
+    if (wasInline) resize(true);
   }
 
   // ═══════ 删除这张图（2026-12-17） ═══════
@@ -1580,7 +1599,11 @@ export function mountMessageCard({ showCaption = false } = {}) {
   window.addEventListener('blur', closeContextMenu);
   window.addEventListener('keydown', (event) => { if (event?.key === 'Escape') { closeContextMenu(); closeDeleteConfirm(); } });
   document.addEventListener('wheel', closeContextMenu, { passive: true });
-  window.addEventListener('resize', closeContextMenu);
+  window.addEventListener('resize', () => {
+    // 2026-12-17 - 菜单退成卡片内块时，撑高卡片本身就会来一次 resize；不能把自己撑出来的这拍当成外面变了把菜单关了。
+    if (ctxMenu && ctxMenu.classList.contains('ctx-inline')) return;
+    closeContextMenu();
+  });
   // v0.8.5 - 宿主把 iframe 从 0 宽拉回聊天列时只会改尺寸，不会补推上下文：
   // 这里自己接一手，看到「该有图却没图」就重认一次。1500ms 节流，免得改窗口时连续重取。
   let lastViewportRecover = 0;

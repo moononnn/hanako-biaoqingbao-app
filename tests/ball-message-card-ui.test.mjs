@@ -673,6 +673,31 @@ test('右键「删除」先弹确认条不直接删；确认后才发删除并�
   assert.equal(state.elements['ctx-menu'].hidden, true, '删完右键不再出菜单');
 });
 
+test('小图卡片的右键菜单放不下就退成卡片内一块，撑高宿主框；收起再缩回', async () => {
+  // 2026-12-17 - 卡片宽度贴着小图走（最小 120），浮层菜单约 301×60 摆在 140×140 的 iframe 里会被裁掉。
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA),
+    '', { width: 140, height: 140 });
+  await settle();
+  const before = state.resizeRequests.length;
+  state.elements.image.events.contextmenu({ preventDefault() {}, stopPropagation() {}, clientX: 90, clientY: 90 });
+  assert.equal(state.elements['ctx-menu'].hidden, false);
+  assert.equal(state.elements['ctx-menu'].classList.contains('ctx-inline'), true, '放不下要改成卡片内块');
+  assert.ok(state.resizeRequests.length > before, '退成卡片内块后要补报尺寸把框撑高');
+  state.elements['ctx-fit'].events.click();
+  await settle();
+  assert.equal(state.elements['ctx-menu'].hidden, true);
+  assert.ok(state.resizeRequests.length > before);
+});
+
+test('正常大小的卡片右键菜单仍是贴着鼠标的浮层，不改卡片布局', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA),
+    '', { width: 315, height: 316 });
+  await settle();
+  state.elements.image.events.contextmenu({ preventDefault() {}, stopPropagation() {}, clientX: 120, clientY: 120 });
+  assert.equal(state.elements['ctx-menu'].hidden, false);
+  assert.equal(state.elements['ctx-menu'].classList.contains('ctx-inline'), false, '放得下就不该退成卡片内块');
+});
+
 test('图库已删掉的图：卡片重载后直接回占位态，不再拉图也不给菜单', async () => {
   // 2026-12-17：10:03 在卡片里删了 stk_409，10:08 重载 App 后那张卡又把图画回来了——
   // 卡片记录里有自己的图副本，「已删除」只记在内存里活不过重载。现在接口带 stickerGone，重载也回占位。
