@@ -657,12 +657,13 @@
       var html = '';
       members.slice(0, 80).forEach(function (sticker) {
         html += '<div class="gd-item" title="' + escHtml(sticker.description || '') + '">'
-          + '<img src="' + withAuth(API + '/api/image?id=' + encodeURIComponent(sticker.id)) + '" alt="' + escHtml(sticker.description || '') + '" loading="lazy">'
+          + '<img data-thumb-id="' + escHtml(sticker.id) + '"' + (/\.gif$/i.test(String(sticker.file || '')) ? ' data-full="1"' : '') + ' alt="' + escHtml(sticker.description || '') + '" decoding="async">'
           + '<button type="button" class="gd-remove" data-remove-sticker="' + escHtml(sticker.id) + '" title="从分组移出" aria-label="从分组移出">✕</button>'
           + '<div class="gd-desc">' + escHtml(sticker.description || '（未命名）') + '</div>'
           + '</div>';
       });
       grid.innerHTML = html;
+      armThumbImages(grid);
       grid.hidden = members.length === 0;
     }
     if (empty) empty.hidden = members.length > 0;
@@ -1112,10 +1113,121 @@
     var html = '';
     for (var i = 0; i < recent.length; i++) {
       var s = recent[i];
-      var url = withAuth(API + '/api/image?id=' + encodeURIComponent(s.id));
-      html += '<figure><img src="' + escHtml(url) + '" alt="' + escHtml(s.description || '表情包') + '" loading="lazy"></figure>';
+      html += '<figure><img data-thumb-id="' + escHtml(s.id) + '"' + (/\.gif$/i.test(String(s.file || s.url || '')) ? ' data-full="1"' : '') + ' alt="' + escHtml(s.description || '表情包') + '" decoding="async"></figure>';
     }
     strip.innerHTML = html;
+    armThumbImages(strip);
+  }
+
+  // ── 列表缩略图（v0.10.x 内存优化）──
+  // 图库 361 张原图盘上 458MB，按原始尺寸全解码约 1.5GB（动图按帧更多）。
+  // 卡片只显示 180~220px 的方图，没必要把整张原图解码进内存：滚到附近才取原图，
+  // 在本地画布裁成 320px 方图（WebP，一张几十 KB），解码原图那一瞬间的大块内存随即释放；
+  // 点开看大图和编辑里还是拉原图。动图（data-full="1"）不走缩略图，直接挂原图照常动：
+  // 动图是她的心头好，列表里变静帧不如不动；内存靠进视口才加载 + 离远了摘 src 控住。
+  var THUMB_EDGE = 320;
+  var thumbCache = new Map(); // stickerId -> Promise<string>（失败回退原图直链）
+  var thumbObserver = null;
+  var thumbReleaseObserver = null;
+
+  function stickerOriginalUrl(id) {
+    return withAuth(API + '/api/image?id=' + encodeURIComponent(id));
+  }
+
+  function makeThumbBlobUrl(blob) {
+    return new Promise(function (resolve, reject) {
+      createImageBitmap(blob).then(function (bitmap) {
+        try {
+          var w = bitmap.width, h = bitmap.height;
+          var side = Math.min(w, h);
+          if (!side) throw new Error('bad bitmap size');
+          var sx = Math.floor((w - side) / 2), sy = Math.floor((h - side) / 2);
+          var out = Math.min(THUMB_EDGE, side);
+          var canvas = document.createElement('canvas');
+          canvas.width = out;
+          canvas.height = out;
+          var ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('no 2d canvas');
+          ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, out, out);
+          if (bitmap.close) bitmap.close();
+          canvas.toBlob(function (outBlob) {
+            if (!outBlob) { reject(new Error('toBlob failed')); return; }
+            resolve(URL.createObjectURL(outBlob));
+          }, 'image/webp', 0.82);
+        } catch (err) {
+          try { if (bitmap.close) bitmap.close(); } catch (e) {}
+          reject(err);
+        }
+      }, reject);
+    });
+  }
+
+  function thumbUrlFor(id) {
+    if (thumbCache.has(id)) return thumbCache.get(id);
+    var p = apiFetch(stickerOriginalUrl(id)).then(function (resp) {
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      return resp.blob();
+    }).then(function (blob) {
+      var canThumb = typeof createImageBitmap === 'function'
+        && typeof HTMLCanvasElement !== 'undefined'
+        && typeof HTMLCanvasElement.prototype.toBlob === 'function';
+      if (!canThumb) return stickerOriginalUrl(id);
+      return makeThumbBlobUrl(blob);
+    }).catch(function () {
+      // 缩略图做不出来不能让卡片空着：退回原图直链，照旧能看。
+      return stickerOriginalUrl(id);
+    });
+    thumbCache.set(id, p);
+    return p;
+  }
+
+  function loadThumbInto(img) {
+    var id = img.getAttribute('data-thumb-id');
+    if (!id) return;
+    if (img.getAttribute('data-thumb-busy') === '1') return;
+    img.setAttribute('data-thumb-busy', '1');
+    // 动图直接挂原图，让它在列表里照常动；静态图走缩略图。
+    var pending = img.getAttribute('data-full') === '1'
+      ? Promise.resolve(stickerOriginalUrl(id))
+      : thumbUrlFor(id);
+    pending.then(function (url) {
+      img.removeAttribute('data-thumb-busy');
+      if (!img.isConnected || img.getAttribute('data-thumb-id') !== id) return;
+      img.src = url;
+    });
+  }
+
+  // 给一组带 data-thumb-id 的图挂懒加载：进视口前 300px 才取缩略图；
+  // 离视口超过 1200px 就把 src 摘回去（缩略图链接还在缓存里，滚回来再挂上），
+  // 滑完整页也不会把三百多张解码图全留在内存里。
+  function armThumbImages(scope) {
+    if (!scope) return;
+    var imgs = scope.querySelectorAll('img[data-thumb-id]');
+    if (!imgs.length) return;
+    if (typeof IntersectionObserver !== 'function') {
+      for (var j = 0; j < imgs.length; j++) loadThumbInto(imgs[j]);
+      return;
+    }
+    if (!thumbObserver) {
+      thumbObserver = new IntersectionObserver(function (entries) {
+        for (var k = 0; k < entries.length; k++) {
+          if (entries[k].isIntersecting) loadThumbInto(entries[k].target);
+        }
+      }, { rootMargin: '300px 0px' });
+    }
+    if (!thumbReleaseObserver) {
+      thumbReleaseObserver = new IntersectionObserver(function (entries) {
+        for (var k = 0; k < entries.length; k++) {
+          var img = entries[k].target;
+          if (entries[k].isIntersecting) continue;
+          if (img.hasAttribute('src')) img.removeAttribute('src');
+        }
+      }, { rootMargin: '1200px 0px' });
+    }
+    for (var i = 0; i < imgs.length; i++) {
+      thumbObserver.observe(imgs[i]);
+      thumbReleaseObserver.observe(imgs[i]);
+    }
   }
 
   function applyFilter() {
@@ -1166,7 +1278,6 @@
         var card = document.createElement('div');
         card.className = 'sticker-card' + (selectedIds.has(s.id) ? ' selected' : '');
         card.setAttribute('data-id', s.id);
-        var imgUrl = withAuth(API + '/api/image?id=' + encodeURIComponent(s.id));
         var ballPinned = ballPinnedIds.has(String(s.id));
         var tags = s.tags || {};
         var emTags = '';
@@ -1187,9 +1298,10 @@
         if (Array.isArray(s.occasion) && s.occasion.length) {
           occTags = '<span class="tag occasion" title="只在' + escHtml(s.occasion.join('、')) + '这类场合出现">限 ' + escHtml(s.occasion.join('/')) + '</span>';
         }
+        var isGif = /\.gif$/i.test(String(s.file || s.url || ''));
         card.innerHTML =
           '<div class="sticker-check" data-act="toggle-select">✓</div>'
-          + '<img src="' + imgUrl + '" alt="' + escHtml(s.description) + '" loading="lazy">'
+          + '<img data-thumb-id="' + escHtml(s.id) + '"' + (isGif ? ' data-full="1"' : '') + ' alt="' + escHtml(s.description) + '" decoding="async">'
           + '<div class="card-info">'
           + '<div class="card-desc" title="' + escHtml(s.description) + '">' + escHtml(s.description) + '</div>'
           + '<div class="card-tags">' + emTags + scTags + groupTags + occTags + '</div>'
@@ -1213,6 +1325,7 @@
         grid.appendChild(card);
       })(stickers[i]);
     }
+    armThumbImages(grid);
     updateBatchCount();
   }
 
@@ -6553,13 +6666,16 @@
     $('sticker-grid').addEventListener('click', function (e) {
       if (document.body.classList.contains('batch-mode')) return;
       if (e.target.tagName === 'IMG' && e.target.closest('.sticker-card')) {
+        var zoomCard = e.target.closest('.sticker-card');
+        var zoomId = zoomCard.getAttribute('data-id') || '';
         var overlay = document.createElement('div');
         overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;z-index:300;cursor:zoom-out';
         var img = document.createElement('img');
-        img.src = e.target.src;
+        // 列表里挂的是缩略图；点开看大图才拉原图（动图在这里照常动），关掉时释放。
+        img.src = zoomId ? stickerOriginalUrl(zoomId) : e.target.src;
         img.style.cssText = 'max-width:90vw;max-height:90vh;object-fit:contain;border-radius:8px';
         overlay.appendChild(img);
-        overlay.onclick = function () { overlay.remove(); };
+        overlay.onclick = function () { img.removeAttribute('src'); overlay.remove(); };
         document.body.appendChild(overlay);
       }
     });
