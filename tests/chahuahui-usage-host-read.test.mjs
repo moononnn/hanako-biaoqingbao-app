@@ -13,7 +13,7 @@ const SAMPLE = {
   schemaVersion: 1,
   events: [
     { stickerId: 'stk_1', partnerId: 'hanako', sentAt: '2026-12-01T00:00:00.000Z' },
-    { stickerId: 'stk_2', partnerId: 'yukina', sentAt: '2026-12-02T00:00:00.000Z' },
+    { stickerId: 'stk_2', partnerId: 'partner-b', sentAt: '2026-12-02T00:00:00.000Z' },
     { stickerId: 'stk_1', partnerId: 'hanako', sentAt: '2026-12-03T00:00:00.000Z' },
   ],
 };

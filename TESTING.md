@@ -1,5 +1,24 @@
 # 自动测试
 
+## 2026-12-17 v0.10.2 验证记录（卡片稳定性 + 图库省内存 + 右键删除）
+
+### 数字
+- `node --test tests/*.test.mjs`：**819 项通过 / 0 失败 / 0 跳过**。
+- Python 三组纸飞机用例（`test_ball_target` / `test_ball_wait_state` / `test_ball_categories`）全部 OK；发布小工坊 verify 与最终解包副本 release-tests 均同数通过（819 项 + 三组 Python）。
+- 新增测试文件：`tests/chahuahui-usage-host-read.test.mjs`、`tests/gallery-thumb-ui.test.mjs`、`tests/preferences-lazy-ui.test.mjs`；改写 `tests/ball-message-card-ui.test.mjs`、`tests/ball-message-card-chat.test.mjs`、`tests/observer.test.mjs`、`tests/turn-anchor.test.mjs`、`tests/turn-verdict-cache.test.mjs`。
+
+### 本版钉住的行为
+- 卡片视口矮于内容（含 32px）算塌，节流补报真实高度；高度守护独立定时器；取记录/取图/取聊天记录 8 秒超时后最多再试两次。
+- 同一轮只发一张：回合指纹与回合锚点都跳过 observer 的 💡 提示和平台配图提醒；同轮再次提醒被拦。
+- 卡片右键删除：先在卡片里确认，确认后删图库记录并让卡片变占位；重载后接口 `stickerGone` 仍保持占位，不拉图不出菜单。
+- 聊图面板开着时，认领/重载/自愈/生命周期恢复都不重置面板，图不把面板盖住。
+- 窄视口下右键菜单退为卡片内块并撑高宿主框，收起后缩回；菜单自身撑高触发的 resize 不关闭菜单。
+- 图库缩略图：480px WebP、视口前 300px 加载、离视口 1200px 摘 `src`、动图直挂，失败回退原图；偏好自评便签化与懒加载；茶话会用量走 resources 通道；决策日志 `mi` 重名死循环修复。
+
+### 实机
+- 聊天列里小图（126×126）卡片仍按列宽 315 显示、图居中；右键菜单六项一排，删除项显示正常，`SIZE` 日志确认宿主宽度=列宽（本机 1.6.73-beta）。
+- 本轮未重装宿主做全新安装；旧版本升级路径未实测。
+
 ## 2026-12-17 图库缩略图（内存优化）
 
 ### 数字
