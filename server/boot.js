@@ -17,7 +17,6 @@ import {
   getAvailableTextModels,
   getAvailableEmbeddingModels,
 } from '../lib/shared.js';
-import { readSafeJevConfig } from '../lib/jev.js';
 import { readContextFeedback } from '../lib/context-feedback.js';
 import { listAgentFitNotes } from '../lib/agent-fit-notes.js';
 import { EXPORT_CONFIG_FILE_NAME, readLastExportDir, readAgentCatalog } from '../lib/sticker-transfer.js';
@@ -57,7 +56,6 @@ export async function buildBootData({ resources, dataDir } = {}) {
     __TEXT_MODELS__: getAvailableTextModels(),
     __EMBEDDING_CONFIG__: { ...embeddingConfig, customApiKey: embeddingConfig.customApiKey ? '********' : '' },
     __EMBEDDING_MODELS__: getAvailableEmbeddingModels(),
-    __JEV_CONFIG__: readSafeJevConfig(),
     __PREFERENCES__: readJson('preferences.json', { version: 1, users: {} }),
     __DISPLAY_CONFIG__: readJson('display-config.json', {
       smallImageFit: true,

@@ -2279,7 +2279,6 @@
   var visionConfig = window.__VISION_CONFIG__ || {};
   var textModels = window.__TEXT_MODELS__ || [];
   var textConfig = window.__TEXT_CONFIG__ || { enabled: false, source: 'hana' };
-  var jevConfig = window.__JEV_CONFIG__ || { enabled: false, baseUrl: 'https://api.typesafe.ai', model: 'jev-latest', apiKey: '' };
 
   function hasConfiguredModel(cfg) {
     if (!cfg) return false;
@@ -2350,16 +2349,6 @@
     $('text-custom-model').value = tCfg.customModel || '';
     $('text-test-result').textContent = '';
     toggleTextBlocks();
-
-    // v0.34.49 - Jev 专用决策 API
-    $('jev-enabled').checked = jevConfig.enabled === true;
-    $('jev-shadow-enabled').checked = jevConfig.shadowEnabled === true;
-    $('jev-shadow-limit').value = jevConfig.shadowMaxCalls || 100;
-    $('jev-base-url').value = jevConfig.baseUrl || 'https://api.typesafe.ai';
-    $('jev-api-key').value = jevConfig.keyStored ? '********' : '';
-    $('jev-api-key').dataset.clear = 'false';
-    $('jev-model').value = jevConfig.model || 'jev-latest';
-    $('jev-test-result').textContent = '';
 
     // v0.16.0 - 加载 Embedding 配置
     loadEmbeddingConfig();
@@ -2738,18 +2727,6 @@
     };
   }
 
-  function buildJevConfigFromForm() {
-    return {
-      enabled: $('jev-enabled').checked,
-      shadowEnabled: $('jev-shadow-enabled').checked,
-      shadowMaxCalls: Number($('jev-shadow-limit').value) || 100,
-      baseUrl: $('jev-base-url').value,
-      apiKey: $('jev-api-key').value,
-      model: $('jev-model').value,
-      clearKey: $('jev-api-key').dataset.clear === 'true',
-    };
-  }
-
   // v0.18.0 - Embedding 向量检索（与识图/内容模型对称）
   function toggleEmbeddingBlocks() {
     var source = $('embedding-source').value;
@@ -3018,7 +2995,6 @@
 
     // 保存分析模型
     var tCfg = buildTextConfigFromForm();
-    var jCfg = buildJevConfigFromForm();
 
     try {
       // 保存识图
@@ -3037,19 +3013,11 @@
       });
       var data2 = await resp2.json();
 
-      // 保存 Jev 配置
-      var resp3 = await apiFetch(withAuth(API + '/api/jev-config'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(jCfg),
-      });
-      var data3 = await resp3.json();
-
       // v0.16.0 - 保存 Embedding 配置
       var embOk = await saveEmbeddingConfig();
 
       // v0.18.3 - 全部成功才算保存成功，否则报错且不关弹窗
-      if (data1.ok && data2.ok && data3.ok && embOk) {
+      if (data1.ok && data2.ok && embOk) {
         visionConfig = vCfg;
         if (vCfg.customApiKey === '********') {
           visionConfig.customApiKey = window.__VISION_CONFIG__?.customApiKey || '';
@@ -3058,7 +3026,6 @@
         if (tCfg.customApiKey === '********') {
           textConfig.customApiKey = window.__TEXT_CONFIG__?.customApiKey || '';
         }
-        jevConfig = data3.data || { ...jCfg, apiKey: jCfg.apiKey === '********' ? '********' : jCfg.apiKey };
         updateModelGuide();
         closeModal('settings-modal');
         toast('设置已保存');
@@ -3066,7 +3033,6 @@
         var failed = [];
         if (!data1.ok) failed.push('识图');
         if (!data2.ok) failed.push('分析');
-        if (!data3.ok) failed.push('Jev');
         if (!embOk) failed.push('向量');
         toast('保存失败: ' + failed.join(' / ') + '，请看控制台日志', true);
       }
@@ -3097,70 +3063,6 @@
     } catch (e) {
       statusEl.textContent = '❌ ' + e.message;
       statusEl.style.color = 'var(--danger)';
-    }
-  }
-
-  // v0.34.49 - 读取 Jev 旁路实验摘要
-  async function viewJevShadowLog() {
-    var el = $('jev-shadow-summary');
-    el.textContent = '读取中...';
-    try {
-      var resp = await apiFetch(withAuth(API + '/api/jev-shadow-log?limit=20'));
-      var data = await resp.json();
-      if (!data.ok) throw new Error(data.error || '读取失败');
-      var info = data.data || {};
-      var entries = info.entries || [];
-      var latest = entries.find(function (item) { return item.jev || item.error; });
-      if (!latest) {
-        el.textContent = '还没有旁路结果。打开旁路观察后，配图决策现场产生时才会记录。';
-        return;
-      }
-      if (latest.error) {
-        el.textContent = '累计 ' + info.total + ' 条，今日 ' + info.todayCalls + ' 次；最近一次失败：' + latest.error;
-        return;
-      }
-      var j = latest.jev || {};
-      var a = latest.actual || {};
-      var decisionText = { injected: '发了图', rejected: '被频率拦下', no_emotion: '判定无情绪' };
-      var sendScore = j.should_send == null ? '?' : Math.round(j.should_send * 100) + '%';
-      el.textContent = '累计 ' + info.total + ' 条，今日 ' + info.todayCalls + ' 次；最近：Jev 该发概率=' + sendScore
-        + '，现有判定=' + (decisionText[a.decision] || a.decision || '未知')
-        + '，情绪=' + (a.emotion || '未知')
-        + '，场景=' + (a.scene_type || '未知')
-        + '，情绪分析耗时=' + (a.emotion_latency_ms == null ? '?' : a.emotion_latency_ms) + 'ms'
-        + '，Jev 耗时=' + (latest.latency_ms || '?') + 'ms';
-    } catch (e) {
-      el.textContent = '读取旁路结果失败：' + e.message;
-    }
-  }
-
-  // v0.34.49 - Jev API 连通测试；只测表单临时配置，不自动保存
-  async function testJevConfig() {
-    var statusEl = $('jev-test-result');
-    var btn = $('jev-test-btn');
-    statusEl.textContent = '测试中...';
-    statusEl.style.color = 'var(--text-muted)';
-    if (btn) btn.disabled = true;
-    try {
-      var resp = await apiFetch(withAuth(API + '/api/jev-test'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildJevConfigFromForm()),
-      });
-      var data = await resp.json();
-      if (data.ok) {
-        var d = data.data || {};
-        statusEl.textContent = '✅ ' + (d.model || 'Jev') + ' · 连通成功';
-        statusEl.style.color = 'var(--success)';
-      } else {
-        statusEl.textContent = '❌ ' + (data.error || '连接失败');
-        statusEl.style.color = 'var(--danger)';
-      }
-    } catch (e) {
-      statusEl.textContent = '❌ ' + e.message;
-      statusEl.style.color = 'var(--danger)';
-    } finally {
-      if (btn) btn.disabled = false;
     }
   }
 
@@ -6348,14 +6250,6 @@
     // 设置弹窗
     $('settings-save').addEventListener('click', saveAllSettings);
     $('text-test-btn').addEventListener('click', testTextConfig);
-    $('jev-test-btn').addEventListener('click', testJevConfig);
-    $('jev-shadow-view-btn').addEventListener('click', viewJevShadowLog);
-    $('jev-clear-key').addEventListener('click', function () {
-      $('jev-api-key').value = '';
-      $('jev-api-key').dataset.clear = 'true';
-      $('jev-test-result').textContent = '已标记，点击「保存」后清除';
-      $('jev-test-result').style.color = 'var(--text-muted)';
-    });
     $('vision-test-btn').addEventListener('click', testVisionConfig);
     $('vision-source').addEventListener('change', toggleVisionBlocks);
     // v0.34.37 - 批量识图自动应用开关（即时保存，不用点整体保存）

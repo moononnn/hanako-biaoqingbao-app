@@ -77,7 +77,6 @@
   "network": {
     "allowedHosts": [
       "api.siliconflow.cn",
-      "api.typesafe.ai",
       "api.github.com",
       "127.0.0.1"
     ],

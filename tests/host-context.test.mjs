@@ -6,7 +6,6 @@
 // 这个文件把两类都钉住。
 //
 //   1. 分析调用的总预算：pre-step 钩子有宿主硬超时，观察器必须自己先收手
-//   2. Jev 旁路必须把 ctx 传下去，否则回退全局 fetch，在 App 里必挂
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,7 +23,6 @@ writeFileSync(
 );
 
 const { analyzeConversation } = await import('../lib/text-analysis.js');
-const { runJevShadow } = await import('../lib/jev-shadow.js');
 const { readTextConfig, DATA_DIR } = await import('../lib/shared.js');
 
 // ── 分析调用的总预算 ──────────────────────────────────────
@@ -101,88 +99,4 @@ test('总预算：拿到正文时一次就收工', async () => {
   assert.equal(calls, 1);
   assert.equal(result.ok, true);
   assert.deepEqual(result.data, { has_emotion: false });
-});
-
-// ── Jev 旁路的宿主网络出口 ────────────────────────────────
-
-writeFileSync(
-  path.join(dataDir, 'jev-config.json'),
-  JSON.stringify({
-    enabled: true,
-    shadowEnabled: true,
-    apiKey: 'test-key',
-    baseUrl: 'https://api.typesafe.ai',
-    model: 'jev-latest',
-    shadowMaxCalls: 999,
-  }),
-);
-
-test('Jev 旁路：走传入的宿主网络出口，而不是全局 fetch', async () => {
-  const seen = [];
-  const ctx = {
-    network: {
-      fetch: async (url) => {
-        seen.push(String(url));
-        return { ok: true, status: 200, text: async () => JSON.stringify({ answers: {} }) };
-      },
-    },
-  };
-  const result = await runJevShadow({
-    state: '用户：在吗\n助手：在的',
-    actual: { decision: 'injected', has_emotion: true, emotion: '开心' },
-    agentId: 'hanako',
-    sessionId: 'sess-x',
-    positive: true,
-    ctx,
-  });
-  assert.equal(seen.length, 1, '必须走宿主出口发出去一次');
-  assert.match(seen[0], /api\.typesafe\.ai/);
-  assert.equal(result.ok, true);
-});
-
-test('Jev 旁路：请求体里的 score 题必须带 criteria 数组（之前 2000 次全被 422 打回来）', async () => {
-  let body = null;
-  const ctx = {
-    network: {
-      fetch: async (url, init) => {
-        body = JSON.parse(init.body);
-        return { ok: true, status: 200, text: async () => JSON.stringify({ model: 'jev-latest', answers: {} }) };
-      },
-    },
-  };
-  const result = await runJevShadow({
-    state: '用户：在吗\n助手：在的',
-    actual: { decision: 'injected', has_emotion: true, emotion: '开心' },
-    agentId: 'hanako',
-    sessionId: 'sess-schema',
-    positive: true,
-    ctx,
-  });
-  assert.equal(result.ok, true);
-  assert.ok(body && body.questions, '没拿到请求体');
-  const score = body.questions.intensity;
-  assert.equal(score.type, 'score');
-  assert.ok(Array.isArray(score.criteria), 'score 题必须带 criteria 有序数组');
-  assert.ok(score.criteria.length >= 2 && score.criteria.length <= 10, 'criteria 是 2~10 档');
-  assert.ok(score.criteria.every((s) => typeof s === 'string' && s.trim()), '档位描述必须是非空字符串');
-  assert.ok(!/0=|1=/.test(String(score.instructions || '')), 'instructions 不该写档位数字（模型看不到）');
-});
-
-test('Jev 旁路：配置不全时直接跳过，不发请求', async () => {
-  const backup = JSON.parse(
-    (await import('node:fs')).readFileSync(path.join(dataDir, 'jev-config.json'), 'utf8'),
-  );
-  writeFileSync(
-    path.join(dataDir, 'jev-config.json'),
-    JSON.stringify({ ...backup, enabled: false }),
-  );
-  const seen = [];
-  const result = await runJevShadow({
-    state: 'x',
-    actual: {},
-    ctx: { network: { fetch: async (url) => { seen.push(String(url)); return { ok: true, status: 200, text: async () => '{}' }; } } },
-  });
-  assert.equal(result.skipped, true);
-  assert.equal(seen.length, 0);
-  writeFileSync(path.join(dataDir, 'jev-config.json'), JSON.stringify(backup));
 });

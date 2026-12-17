@@ -404,44 +404,6 @@ test('分析内容：整段有长度上限，防止拖慢辅助模型', () => {
   assert.match(text, /助手：y+…?$/, '从后往前挑，最后一条一定在');
 });
 
-// ── Jev 旁路状态 ──────────────────────────────────────────
-
-test('Jev 状态：只取最后 6 条 user/assistant，忽略其他角色', () => {
-  const messages = [
-    { role: 'system', content: '系统提示不该进状态' },
-    { role: 'user', content: 'u1' },
-    { role: 'assistant', content: 'a1' },
-    { role: 'custom', content: 'custom 不该进' },
-    { role: 'user', content: 'u2' },
-  ];
-  const state = observer.buildJevState(messages);
-  assert.match(state, /用户：u1/);
-  assert.match(state, /助手：a1/);
-  assert.match(state, /用户：u2/);
-  assert.doesNotMatch(state, /系统提示/);
-  assert.doesNotMatch(state, /custom 不该进/);
-});
-
-test('Jev 状态：messages 不是数组时给空串', () => {
-  assert.equal(observer.buildJevState(null), '');
-});
-
-test('Jev 状态：跳过 💡 配图提示，且先滤掉无正文消息再取 6 条', () => {
-  const nudge = { role: 'user', content: '💡 配图：大概想表达「安心」' };
-  const state = observer.buildJevState([
-    { role: 'user', content: '真的原话' },
-    { role: 'assistant', content: [{ type: 'toolCall' }] },
-    nudge,
-  ]);
-  assert.match(state, /用户：真的原话/);
-  assert.doesNotMatch(state, /配图/);
-  const toolHeavy = [
-    { role: 'user', content: '真正那句' },
-    ...Array.from({ length: 6 }, () => ({ role: 'assistant', content: [{ type: 'toolCall' }] })),
-  ];
-  assert.match(observer.buildJevState(toolHeavy), /真正那句/, '工具步一多也不能拼出空 state');
-});
-
 // ── 悬浮球路由前缀（脱离插件版）──────────────────────────
 
 test('悬浮球路由：指向 App 自己的路由前缀', () => {

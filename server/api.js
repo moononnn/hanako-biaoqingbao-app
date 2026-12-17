@@ -138,9 +138,6 @@ function transferAgentCatalog() {
   const fromHost = listHostAgents();
   return fromHost.length ? fromHost : readAgentCatalog(path.join(HANA_HOME, 'agents'));
 }
-import { readSafeJevConfig, writeJevConfig, testJevConfig, evaluateJev } from '../lib/jev.js';
-import { readJevShadowLog } from '../lib/jev-shadow.js';
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXPORT_CONFIG_FILE = path.join(DATA_DIR, EXPORT_CONFIG_FILE_NAME);
 
@@ -1857,46 +1854,6 @@ export default async function registerRoutes(app, ctx) {
     }
   });
 
-  // ═══ Jev 决策模型配置与测试（独立于普通聊天模型）═══
-  app.get('/api/jev-config', () => {
-    return json({ ok: true, data: readSafeJevConfig() });
-  });
-
-  app.post('/api/jev-config', async (c) => {
-    try {
-      const body = await c.req.json().catch(() => ({}));
-      const cfg = writeJevConfig(body || {});
-      return json({
-        ok: true,
-        data: { ...readSafeJevConfig(), enabled: cfg.enabled, baseUrl: cfg.baseUrl, model: cfg.model },
-        message: 'Jev 配置已保存',
-      });
-    } catch (e) {
-      return json({ ok: false, error: e.message }, 400);
-    }
-  });
-
-  app.post('/api/jev-test', async (c) => {
-    try {
-      const body = await c.req.json().catch(() => ({}));
-      return json(await testJevConfig(body || {}, ctx));
-    } catch (e) {
-      ctx?.log?.error?.('[biaoqingbao] Jev 测试失败:', e.message);
-      return json({ ok: false, error: e.message }, 200);
-    }
-  });
-
-  // 供后续自动配图决策链使用；当前仅提供接口，不自动接管现有判断。
-  app.post('/api/jev-evaluate', async (c) => {
-    try {
-      const body = await c.req.json().catch(() => ({}));
-      const result = await evaluateJev({ state: body.state, questions: body.questions, ctx });
-      return json(result, result.ok ? 200 : 400);
-    } catch (e) {
-      return json({ ok: false, error: e.message }, 400);
-    }
-  });
-
   // ════════════════════════════════════════════════════════════════
   //  v0.8 缺图统计和 bad match API
   // ════════════════════════════════════════════════════════════════
@@ -2343,11 +2300,6 @@ const GALLERY_SORT_MODES = ['added_desc', 'added_asc', 'tagged_desc', 'descripti
     } catch (e) {
       return json({ ok: false, error: e.message }, 500);
     }
-  });
-
-  // ═══ GET /api/jev-shadow-log — 读取 Jev 旁路实验结果 ═══
-  app.get('/api/jev-shadow-log', (c) => {
-    return json({ ok: true, data: readJevShadowLog(c.req.query('limit') || 50) });
   });
 
   // ═══ GET /api/decision-log — 读取决策日志 ═══
