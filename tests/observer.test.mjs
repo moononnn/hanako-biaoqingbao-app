@@ -268,6 +268,19 @@ test('注入：本回合的 💡 提示不在末尾（中间过了工具往返�
   assert.notEqual(observer.buildInjectedMessages(nextTurn, '开心'), null, '新用户消息来了才允许再提醒');
 });
 
+test('平台另注的「💡 这轮很适合配张表情图」提醒不算用户新话：不重注、也不改回合指纹', () => {
+  // 2026-12-17 两个窗口同轮两张：平台另注了一条末尾带「花名：… · 关系：…」的提醒，
+  // 被当成「用户说了新话」→ 指纹变 → 重新分析重注，回合锚点也被顶掉。
+  const hostHint = '💡 这轮很适合配张表情图（不过别为了配图扭曲你想说的话）。 emotion 填「开心」「无语」；花名：小花 · 关系：伙伴';
+  const base = [{ role: 'user', content: '行！就这样装进来吧！' }];
+  assert.notEqual(observer.buildInjectedMessages(base, '满意'), null, '正常用户消息照旧能注入');
+  const withHint = [base[0], { role: 'assistant', content: '好' }, { role: 'user', content: hostHint }];
+  assert.equal(observer.buildInjectedMessages(withHint, '满意'), null, '平台已经提醒过了，自己不再重注');
+  const withOwn = [...observer.buildInjectedMessages(base, '满意'), { role: 'assistant', content: '好' }, { role: 'user', content: hostHint }];
+  assert.equal(observer.buildInjectedMessages(withOwn, '期待'), null, '本回合已经提醒过，平台提醒不能把它当新回合');
+  assert.equal(observer.turnFingerprint(withHint), observer.turnFingerprint(base), '回合指纹只看真正的用户消息');
+});
+
 // ── 分析文本构造 ──────────────────────────────────────────
 
 test('文本提取：字符串、文本块、多模态对象都能取到正文', () => {

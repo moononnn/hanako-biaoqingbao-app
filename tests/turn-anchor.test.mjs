@@ -110,3 +110,20 @@ test('她真发了新消息：锚点变了，新回合放行第二张', () => {
   rememberTurn(SID, [user('聊了几句，你看看效果？'), assistant('好'), user('你再看看效果？')]);
   assert.equal(isWithinSameTurn('hanako', SID, { turnKey: resolveTurnKey({ sessionPath: PATH }).key, now: t0 + 300_000 }), false);
 });
+
+test('平台另注的「💡 这轮很适合配张表情图」提醒不顶掉锚点，隔两分钟也挡得住第二张（2026-12-17 两窗口）', () => {
+  const t0 = 1_000_000;
+  const hostHint = '💡 这轮很适合配张表情图（不过别为了配图扭曲你想说的话）。 emotion 填「开心」「无语」「心疼」这类关系词；花名：小花 · 关系：伙伴';
+  rememberTurn(SID, [user('行！就这样装进来吧！')]);
+  const first = resolveTurnKey({ sessionPath: PATH });
+  assert.equal(first.key, '行！就这样装进来吧！');
+  markStickerSent('hanako', SID, { turnKey: first.key, now: t0 });
+  // 工具跑了几步后，平台把提醒作为一条 role:'user' 消息挂到了末尾
+  rememberTurn(SID, [
+    user('行！就这样装进来吧！'), assistant('好'), toolResult('{ok:true}'),
+    { role: 'user', content: hostHint },
+  ]);
+  const second = resolveTurnKey({ sessionPath: PATH });
+  assert.equal(second.key, '行！就这样装进来吧！', '锚点必须还是用户原话');
+  assert.equal(isWithinSameTurn('hanako', SID, { turnKey: second.key, now: t0 + 130_000 }), true, '超了两分钟宽限也该挡住第二张');
+});
