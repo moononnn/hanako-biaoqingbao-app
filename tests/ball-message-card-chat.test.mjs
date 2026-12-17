@@ -87,6 +87,7 @@ function mount({ fetch, record = {} }) {
   let onContext;
   const calls = [];
   const resizeRequests = [];
+  const windowListeners = {};
   const sandbox = {
     location: { search: '?id=' + ID, hash: '', pathname: '/partner-sticker-message.html' },
     document: {
@@ -97,7 +98,7 @@ function mount({ fetch, record = {} }) {
       addEventListener() {},
       body: { scrollHeight: 240 },
     },
-    window: { addEventListener() {}, innerWidth: 314, innerHeight: 400 },
+    window: { addEventListener(name, callback) { (windowListeners[name] = windowListeners[name] || []).push(callback); }, innerWidth: 314, innerHeight: 400 },
     requestAnimationFrame: (callback) => callback(),
     ResizeObserver: class { observe() {} },
     setTimeout, clearTimeout,
@@ -119,7 +120,8 @@ function mount({ fetch, record = {} }) {
     },
   };
   vm.runInNewContext(source, sandbox);
-  return { elements, calls, resizeRequests, dom, change: (value) => onContext(value) };
+  return { elements, calls, resizeRequests, dom, change: (value) => onContext(value),
+    windowEvent: (name) => (windowListeners[name] || []).forEach((callback) => callback()) };
 }
 
 function recordResponse(extra = {}) {
@@ -205,6 +207,27 @@ test('打开聊天：面板顶上来，图片和三键收起来，尺寸按面�
   assert.equal(last.width, 316, '聊天面板要一整条宽度');
   assert.equal(last.height, 352, '面板高 340 + 卡片内边距 12');
   assert.ok(state.resizeRequests.length > before);
+});
+
+test('聊图面板开着：宿主改框 / 页签恢复都不会把面板顶掉（点聊聊先露脸又被图盖住）', async () => {
+  // 2026-12-17：面板一开，图隐下去 → 宿主把 iframe 从 316 拉到 352 触发 resize，
+  // 旧的 VIEWPORT-RECOVER 只看「该有图却没图」→ resumeClaim → load → resetChatState，
+  // 面板刚冒头就被重置、图又回来盖住；要点几次才碰巧没被抢。
+  const m = machine();
+  const state = mount({ fetch: m.fetch });
+  await settle();
+  state.elements['ctx-chat'].dispatch('click');
+  await settle();
+  assert.equal(state.elements['chat-panel'].hidden, false);
+  assert.equal(state.elements.image.hidden, true);
+  const recordCallsBefore = state.calls.filter(call => call.route.startsWith('/api/paper-plane-message?')).length;
+  state.windowEvent('resize');
+  state.windowEvent('pageshow');
+  await settle();
+  assert.equal(state.elements['chat-panel'].hidden, false, '面板不能被重置掉');
+  assert.equal(state.elements.image.hidden, true, '图不能回来盖住面板');
+  const recordCallsAfter = state.calls.filter(call => call.route.startsWith('/api/paper-plane-message?')).length;
+  assert.equal(recordCallsAfter, recordCallsBefore, '不该因为面板开着重新认领记录');
 });
 
 test('发一句话：打到聊天路由，回的正文落进消息流', async () => {

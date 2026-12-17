@@ -1035,7 +1035,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
         if (stoodDown) resumeClaim(); else resize(true);
       }
     }
-    if (!stoodDown && image.hidden) return;
+    if (!stoodDown && image.hidden && !chatOpen) return;
     const liveContext = hana.surface.getContext();
     const liveSession = liveContext?.embeddedSessionId || liveContext?.originSessionId || '';
     if (liveSession && liveSession !== boundSessionId) return;
@@ -1099,6 +1099,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function resumeClaim() {
     startClaimChecks();
+    // 2026-12-17 - 聊图面板开着时图本来就是收起的（openChat 把 image 隐了）：
+    // 宿主改框（316→352）、切页签都会走到 resumeClaim，一进来 load 就把面板 reset 掉，
+    // 表现出来就是“点了聊聊先冒出页面，又被图盖住”。面板自己跑得好好的，不用重取图。
+    if (chatOpen) { resize(true); return; }
     if (document.hidden || !window.innerWidth) { scheduleResumeRetry(); return; }
     resumeRetries = 0;
     clearTimeout(resumeRetryTimer);
@@ -1200,6 +1204,11 @@ export function mountMessageCard({ showCaption = false } = {}) {
     const candidates = candidateIds(context);
     // 2026-12-17 - 这张图已经删了：占位态不能被重新认领冲掉（重拉只会得到已不可用）。
     if (deleted && (!candidates.length || candidates.includes(recordId))) {
+      restoreCardHeader(); resize(true); return;
+    }
+    // 2026-12-17 - 聊图面板开着、说的还是同一条记录：宿主重推上下文时别重跑认领，
+    // 一重跑 resetChatState 就把刚开的面板收了。换了别的记录才继续往下走。
+    if (chatOpen && (!candidates.length || candidates.includes(recordId))) {
       restoreCardHeader(); resize(true); return;
     }
     const incomingSession = context?.embeddedSessionId || context?.originSessionId || '';
@@ -1575,7 +1584,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   window.addEventListener('resize', () => {
     if (document.hidden || !window.innerWidth) return;
     const hasPicture = Boolean(imageUrl) && Boolean(image) && image.hidden === false;
-    if (hasPicture || imagePending) return;
+    if (hasPicture || imagePending || chatOpen) return;
     const now = Date.now();
     if (now - lastViewportRecover < 1500) return;
     lastViewportRecover = now;
@@ -1645,7 +1654,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       // v0.8.4 - 切窗口回来时，若图已被清掉（旧持有者不能凭缓存重画），先把图重新认一遍再补标题；
       // 图还在就只补标题，不重复取一遍。
       const hasPicture = Boolean(imageUrl) && Boolean(image) && image.hidden === false;
-      if (!hasPicture) resumeClaim();
+      if (!hasPicture && !chatOpen) resumeClaim();
       restoreCardHeader();
       // 2026-12-17 - 宿主把卡放回前台时补报一次尺寸：后台会话里的流内卡会被宿主钳成矮框
       // （实测 32px），光靠宿主重算不一定马上放回来。
