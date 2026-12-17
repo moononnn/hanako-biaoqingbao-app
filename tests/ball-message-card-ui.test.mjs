@@ -305,7 +305,7 @@ test('pagehide releases its own lease, pageshow reclaims instead of taking the b
   state.setContext(null); // 宿主恢复页面时身份可能迟一步，仍可用已核对的原记录重新认领。
   state.windowEvent('pageshow');
   await settle();
-  assert.equal(intervals.count(), 1);
+  assert.equal(intervals.count(), 2);
   assert.equal(state.elements.image.hidden, false);
   assert.ok(state.calls.filter(call => call.route.startsWith('/api/paper-plane-message?id=')).length > before);
 });
@@ -425,6 +425,37 @@ test('宿主只给 32px 矮框：视口比卡片内容矮也当塌了，补报�
   const note = state.debugNotes.find(n => n.startsWith('HEIGHT-RECOVER'));
   assert.ok(note, '补报要留痕');
   assert.match(note, /ih=32/);
+});
+
+// 2026-12-17 08:40 现场：切到会话时图闪了一下又被压回 32，紧接着连每 2 秒的认领心跳也没了，
+// 跑在认领里的自愈一次都没来得及跑。高度守护得自己一条表。
+test('认领请求挂住、心跳停了，高度守护照样补报尺寸', async () => {
+  let recordCalls = 0;
+  const callbacks = [];
+  // 认领回调挂着不回，tick 不能等它；只把它们都叫起来、等一拍再看结果。
+  const intervals = {
+    setInterval(callback, ms) { assert.equal(ms, 2000); callbacks.push(callback); return callback; },
+    clearInterval(callback) { const at = callbacks.indexOf(callback); if (at >= 0) callbacks.splice(at, 1); },
+    tick: async () => { for (const callback of callbacks.slice()) callback(); await new Promise(resolve => setTimeout(resolve, 20)); },
+  };
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, route => {
+    if (route.startsWith('/api/paper-plane-message?id=')) {
+      recordCalls++;
+      if (recordCalls > 1) return new Promise(() => {});   // 认领心跳挂住不回
+    }
+    return response(idA);
+  }, '', { width: 314, height: 316 }, '/_surface/owner/paper-plane-message.html', (fn, ms) => 0, intervals);
+  await settle();
+  state.elements.image.naturalWidth = 600;
+  state.elements.image.naturalHeight = 400;
+  state.elements.image.events.load();
+  await settle();
+  const before = state.resizeRequests.length;
+  state.viewport.innerHeight = 32;
+  await intervals.tick();
+  await settle();
+  assert.ok(state.resizeRequests.length > before, '认领心跳挂住也要补报真实高度');
+  assert.ok(state.debugNotes.some(n => n.startsWith('HEIGHT-RECOVER') && n.includes('ih=32')), '守护要留痕');
 });
 
 test('宿主把卡放回前台时补报一次尺寸（后台里卡片被压成矮框）', async () => {

@@ -179,6 +179,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
   let reviveTries = 0;
   // 2026-09 新增：宿主把同一条图片消息挂了两个实例时，后到的那个先退让再决定去留。
   let claimTimer = null;
+  // 2026-12-17 - 高度守护单独一条表：不跟认领请求同一路，认领请求卡住或心跳停了它也能补报尺寸。
+  let heightGuardTimer = null;
   let claimBusy = false;
   let claimContext = null;
   let claimToken = null;
@@ -1009,18 +1011,13 @@ export function mountMessageCard({ showCaption = false } = {}) {
     // 不主动释放，让 6 秒租约自然过期，误判的情况能自己长回来。
     if (!chromeLifecycleActive) return;
     // v0.8.5 - 宿主会把已经画好的卡收成 0 高（重挂、虚拟化回收、同一条消息挂两个实例之后的收尾）。
-    // 2026-12-17 - 光看 `< 24` 不够：宿主给后台会话的流内卡实测只留 32px 高，图被压没了；
-    // 「视口比卡片内容矮一截」同样算塌，节流补报真实高度。
-    // 页面还活着的话，每轮顺手把真实高度再报一次；10 秒内只补一次，不跟宿主拉扯。
-    const neededHeight = measureHeight();
-    const viewportHeight = Number(window.innerHeight) || 0;
-    const squashed = viewportHeight < 24
-      || (viewportHeight > 0 && neededHeight > 0 && neededHeight - viewportHeight > 4);
-    if (squashed) {
+    // 页面还活着的话，每轮顺手把真实高度再报一次；不复这一手，图就被埋在一个看不见的 0 高框里。
+    // 10 秒内只补一次，不跟宿主拉扯。
+    if (window.innerHeight < 24) {
       const now = Date.now();
       if (now - lastHeightRecover > 10000) {
         lastHeightRecover = now;
-        report('HEIGHT-RECOVER ' + (recordId || '-') + ' ih=' + viewportHeight + ' need=' + neededHeight
+        report('HEIGHT-RECOVER ' + (recordId || '-') + ' ih=' + Number(window.innerHeight || 0)
           + (stoodDown ? ' stood-down' : ''));
         // 已经让位的实例报尺寸会被 resize 里的 stoodDown 拦住，只能重新走一次认领。
         if (stoodDown) resumeClaim(); else resize(true);
@@ -1033,7 +1030,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
     const id = recordId, ticket = generation, context = claimContext;
     claimBusy = true;
     try {
-      const response = await hana.api.fetch('/api/paper-plane-message?id=' + encodeURIComponent(id)
+      // 2026-12-17 - 认领请求也走超时（之前只有 load 里的三处加了）：请求挂住 claimBusy 会一直卡着，
+      // 后面的准外检查全被它挡住。
+      const response = await fetchWithTimeout('/api/paper-plane-message?id=' + encodeURIComponent(id)
         + '&instance=' + encodeURIComponent(surfaceKey(context)) + '&view=' + CLAIM_DIAGNOSTIC_VERSION);
       const payload = response.ok ? await response.json().catch(() => null) : null;
       if (ticket !== generation || recordId !== id || document.hidden || !window.innerWidth) return;
@@ -1052,6 +1051,28 @@ export function mountMessageCard({ showCaption = false } = {}) {
 
   function startClaimChecks() {
     if (claimTimer == null && typeof setInterval === 'function') claimTimer = setInterval(checkClaim, 2000);
+    startHeightGuard();
+  }
+
+  // 2026-12-17 - 2026-12-17 08:40 现场：宿主给后台会话的流内卡只给 32px 高，图一闪就没了；
+  // 那一次认领心跳随后也停了（日志里再没有 CLAIM），把自愈一块拖死。
+  // 高度守护单独跑：只看「图在、框比内容矮」，不依赖认领是否活跃。
+  function checkHeightGuard() {
+    if (document.hidden || !window.innerWidth) return;
+    if (stoodDown || !recordId || !boundSessionId) return;
+    if (!image || image.hidden) return;
+    const neededHeight = measureHeight();
+    const viewportHeight = Number(window.innerHeight) || 0;
+    if (!(viewportHeight > 0 && neededHeight > 0 && neededHeight - viewportHeight > 4)) return;
+    const now = Date.now();
+    if (now - lastHeightRecover <= 10000) return;
+    lastHeightRecover = now;
+    report('HEIGHT-RECOVER ' + recordId + ' ih=' + viewportHeight + ' need=' + neededHeight);
+    resize(true);
+  }
+
+  function startHeightGuard() {
+    if (heightGuardTimer == null && typeof setInterval === 'function') heightGuardTimer = setInterval(checkHeightGuard, 2000);
   }
 
   function releaseClaim() {
@@ -1535,6 +1556,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
     generation++;
     invalidateHeader();
     if (claimTimer != null) { clearInterval(claimTimer); claimTimer = null; }
+    if (heightGuardTimer != null) { clearInterval(heightGuardTimer); heightGuardTimer = null; }
     releaseClaim();
     clearImage();
   });
