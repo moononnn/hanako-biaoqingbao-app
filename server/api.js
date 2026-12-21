@@ -1581,7 +1581,7 @@ export default async function registerRoutes(app, ctx) {
     if (body.customApiKey !== undefined && body.customApiKey !== '' && body.customApiKey !== '********') {
       cfg.customApiKey = body.customApiKey;
     }
-    // v0.10.2-dev.1 - 自定义地址不在联网名单里就别存了：存下来也只会被 Hana 拦，先讲清楚。
+    // v0.10.3 - 自定义地址不在联网名单里就别存了：存下来也只会被 Hana 拦，先讲清楚。
     if (cfg.source === 'custom' && cfg.customBaseUrl) {
       const blocked = checkCustomBaseUrl(cfg.customBaseUrl);
       if (!blocked.ok) return json({ ok: false, error: blocked.error }, 400);
@@ -1642,8 +1642,11 @@ export default async function registerRoutes(app, ctx) {
       if (!baseUrl || !apiKey || !model) {
         return json({ ok: false, error: '配置不完整，请填写所有字段' });
       }
-      const blockedHost = checkCustomBaseUrl(baseUrl);
-      if (!blockedHost.ok) return json({ ok: false, error: blockedHost.error }, 200);
+      // 只有自定义地址需要预检；「Hana 已配置模型」的 provider 地址不归用户填，走宿主通道会自己报清楚
+      if (body.source === 'custom') {
+        const blockedHost = checkCustomBaseUrl(baseUrl);
+        if (!blockedHost.ok) return json({ ok: false, error: blockedHost.error }, 200);
+      }
       // 1x1 红色 PNG
       const testImg = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
       const resp = await resolveFetcher(ctx)(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
@@ -1791,7 +1794,7 @@ export default async function registerRoutes(app, ctx) {
     if (body.customApiKey !== undefined && body.customApiKey !== '' && body.customApiKey !== '********') {
       cfg.customApiKey = body.customApiKey;
     }
-    // v0.10.2-dev.1 - 自定义地址不在联网名单里就别存了：存下来也只会被 Hana 拦，先讲清楚。
+    // v0.10.3 - 自定义地址不在联网名单里就别存了：存下来也只会被 Hana 拦，先讲清楚。
     if (cfg.source === 'custom' && cfg.customBaseUrl) {
       const blocked = checkCustomBaseUrl(cfg.customBaseUrl);
       if (!blocked.ok) return json({ ok: false, error: blocked.error }, 400);
@@ -3452,9 +3455,11 @@ const GALLERY_SORT_MODES = ['added_desc', 'added_asc', 'tagged_desc', 'descripti
       if (!apiKey || !baseUrl || !model) {
         return json({ ok: false, error: '未配置 Embedding 模型（请检查 provider/key/model 是否完整）' }, 400);
       }
-      // v0.10.2-dev.1 - 地址不在联网名单里，不用发了，直接说清楚
-      const blockedHost = checkCustomBaseUrl(baseUrl);
-      if (!blockedHost.ok) return json({ ok: false, error: blockedHost.error }, 200);
+      // v0.10.3 - 自定义地址不在联网名单里，不用发了，直接说清楚（Hana 已配置的 provider 地址不归用户管）
+      if (cfg.source === 'custom') {
+        const blockedHost = checkCustomBaseUrl(baseUrl);
+        if (!blockedHost.ok) return json({ ok: false, error: blockedHost.error }, 200);
+      }
 
       // 发一条测试文本，验证 API 可调用 + 返回向量维度合理
       // App 里全局 fetch 不通，得走宿主的受控出口（清单 network 白名单放行对应域名）

@@ -57,7 +57,7 @@ export async function buildBootData({ resources, dataDir } = {}) {
     __TEXT_MODELS__: getAvailableTextModels(),
     __EMBEDDING_CONFIG__: { ...embeddingConfig, customApiKey: embeddingConfig.customApiKey ? '********' : '' },
     __EMBEDDING_MODELS__: getAvailableEmbeddingModels(),
-    // v0.10.2-dev.1 - 自定义 API 设置页用来提示「哪些域名填了能通」
+    // v0.10.3 - 自定义 API 设置页用来提示「哪些域名填了能通」
     __NETWORK_ALLOWED_HOSTS__: readAllowedHosts(),
     __PREFERENCES__: readJson('preferences.json', { version: 1, users: {} }),
     __DISPLAY_CONFIG__: readJson('display-config.json', {

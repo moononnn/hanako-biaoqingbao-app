@@ -1,6 +1,6 @@
 // tests/network-allowlist.test.mjs
 //
-// 自定义 API 的联网名单（v0.10.2-dev.1）。
+// 自定义 API 的联网名单（v0.10.3）。
 // 背景：应用清单的 network.allowedHosts 决定宿主放行哪些域名，用户自己填的模型地址
 // 不在里面就会被宿主拦下。以前只写了 2 个域名，清单里却把 api.openai.com / api.deepseek.com
 // 当占位示例，第一次配自定义接口的人十有八九要撞墙。
@@ -93,6 +93,11 @@ test('自定义地址检查：名单内放行，名单外给出能看懂的原�
   assert.match(blocked.error, /my-own-proxy\.example\.com/);
   assert.match(blocked.error, /Hana 已配置模型/);
   assert.equal(net.checkCustomBaseUrl('not-a-url').ok, false);
+  assert.equal(net.checkCustomBaseUrl('http://api.deepseek.com/v1').ok, false, '非本机地址不接 http');
+  assert.equal(net.checkCustomBaseUrl('ftp://api.deepseek.com/v1').ok, false, '只接 http/https');
+  assert.equal(net.checkCustomBaseUrl('http://127.0.0.1:11434/v1').ok, true, '本机 Ollama 可以走 http');
+  assert.equal(net.checkCustomBaseUrl('http://localhost:11434/v1').ok, true, '本机 localhost 可以走 http');
+  assert.equal(net.checkCustomBaseUrl('http://example.com/v1').ok, false, '非本机 http 不接');
 });
 
 test('被宿主白名单拦下的报错翻成中文，其他错误不冒充白名单问题', async () => {
@@ -119,6 +124,37 @@ test('被宿主白名单拦下的报错翻成中文，其他错误不冒充白�
     net.resolveFetcher(offlineCtx)('https://x.example.com'),
     /连不上 x\.example\.com/,
   );
+});
+
+test('超时报错保留「超时」字样，且透传给宿主的 timeoutMs 不被吞', async () => {
+  let seenInit = null;
+  const timeoutCtx = {
+    network: {
+      fetch: async (_url, init) => {
+        seenInit = init;
+        throw new Error('Plugin network.fetch timed out after 90000ms');
+      },
+    },
+  };
+  await assert.rejects(
+    net.resolveFetcher(timeoutCtx)('https://api.deepseek.com/v1/chat/completions', { timeoutMs: 90000, signal: new AbortController().signal }),
+    /超时/,
+    '超时文案要留着「超时」两个字，isRetriableTextCallError 靠它判断要不要重试',
+  );
+  assert.equal(seenInit && seenInit.timeoutMs, 90000, 'timeoutMs 要原样传给宿主受控出口');
+});
+
+test('本机与协议类报错也翻成中文', async () => {
+  const schemeCtx = {
+    network: {
+      fetch: async () => {
+        const err = new Error('Plugin network.fetch only allows HTTPS by default; HTTP is limited to explicitly declared localhost targets');
+        err.code = 'PLUGIN_NETWORK_SCHEME_NOT_ALLOWED';
+        throw err;
+      },
+    },
+  };
+  await assert.rejects(net.resolveFetcher(schemeCtx)('http://foo.example.com'), /只允许访问 https/);
 });
 
 test('保存配置时，名单外的自定义地址直接拒绝，不写盘', async () => {

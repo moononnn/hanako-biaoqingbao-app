@@ -1,17 +1,19 @@
 # 自动测试
 
-## 2026-12-21 自定义 API 联网名单（0.10.2-dev.1）
+## 2026-12-21 自定义 API 联网名单（0.10.3）
 
 ### 数字
-- `node --test tests/*.test.mjs`：**826 项通过 / 0 失败 / 0 跳过**（新增 `tests/network-allowlist.test.mjs` 7 项）。
+- `node --test tests/*.test.mjs`：**828 项通过 / 0 失败 / 0 跳过**（新增 `tests/network-allowlist.test.mjs` 9 项）。
 - 未做真实模型连通测试（不发外部请求）；未重载应用做界面实机验收（清单新增域名属于新增权限，重载需作者确认）。
 
 ### 本版钉住的行为
 - `lib/net.js` 从 `manifest.json` 读 `network.allowedHosts`，与宿主同一口径：精确域名或 `*.后缀`。
 - 保存识图 / 内容分析 / 向量配置时，自定义地址域名不在名单内 → 拒绝保存并返回中文原因；名单内照常保存。
-- 测试连通接口（vision-test / text-test / embedding-test）先查域名，不在名单内不发请求、直接说明。
-- 宿主返回的白名单拦截报错写成中文（含主机名与改用「Hana 已配置模型」的出路）；自定义请求统一走 `resolveFetcher(ctx)` 受控出口。
-- 设置页三个「自定义 API」块下显示放行域名清单（来自 `/api/boot` 注入的 `__NETWORK_ALLOWED_HOSTS__`）；保存失败 toast 直接展示服务器原因。
+- 测试连通接口（vision-test / text-test / embedding-test）先查域名，不在名单内不发请求、直接说明（只针对自定义地址，Hana 已有 provider 不误拦）。
+- 自定义地址必须是 https；本机服务可用 http://localhost 或 http://127.0.0.1，非本机 http 拒绝。
+- 宿主返回的白名单拦截、协议、内网、超时报错都翻成中文（含主机名与改用「Hana 已配置模型」的出路）；超时文案保留「超时」二字，供 `isRetriableTextCallError` 识别；自定义请求统一走 `resolveFetcher(ctx)` 受控出口。
+- 视觉请求（静态图 90 秒 / 动图 120 秒）向宿主受控出口显式传 `timeoutMs`，不被宿主默认 30 秒提前掉。
+- 设置页三个「自定义 API」块下显示放行域名清单（来自 `/api/boot` 注入的 `__NETWORK_ALLOWED_HOSTS__`，含本机回环、剔除 api.github.com）；保存失败 toast 直接展示服务器原因，部分成功时只更新已成功那项的本地状态。
 
 ## 2026-12-17 v0.10.2 验证记录（卡片稳定性 + 图库省内存 + 右键删除）
 

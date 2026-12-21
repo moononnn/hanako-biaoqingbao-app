@@ -2313,10 +2313,11 @@
     setGuideState('guide-embedding', '向量', embeddingReady);
   }
 
-  // v0.10.2-dev.1 - 自定义 API 只放行清单里的域名，提前把名单摆在输入框下面
+  // v0.10.3 - 自定义 API 只放行清单里的域名，提前把名单摆在输入框下面
   function fillCustomHostHints() {
+    // api.github.com 是查更新用的，跟自定义模型无关，不列；本机回环确实能填，要留着
     var hosts = (window.__NETWORK_ALLOWED_HOSTS__ || []).filter(function (h) {
-      return h && h !== 'api.github.com' && h !== '127.0.0.1';
+      return h && h !== 'api.github.com';
     });
     var text = hosts.length
       ? '自定义接口会走 Hana 的联网名单，只放行这些域名：' + hosts.join('、') + '。别家域名会被宿主拦下；用别家请改用上面的「Hana 已配置模型」。'
@@ -3032,24 +3033,30 @@
       var embRes = await saveEmbeddingConfig();
 
       // v0.18.3 - 全部成功才算保存成功，否则报错且不关弹窗
-      if (data1.ok && data2.ok && embRes.ok) {
+      // v0.10.3 - 每项存成功了就先更新内存里的配置，免得弹窗里看到的是「失败」而盘上已经写了一部分
+      if (data1.ok) {
         visionConfig = vCfg;
         if (vCfg.customApiKey === '********') {
           visionConfig.customApiKey = window.__VISION_CONFIG__?.customApiKey || '';
         }
+      }
+      if (data2.ok) {
         textConfig = tCfg;
         if (tCfg.customApiKey === '********') {
           textConfig.customApiKey = window.__TEXT_CONFIG__?.customApiKey || '';
         }
+      }
+      if (data1.ok && data2.ok && embRes.ok) {
         updateModelGuide();
         closeModal('settings-modal');
         toast('设置已保存');
       } else {
-        // v0.10.2-dev.1 - 把服务器给的原因直接抬出来（比如域名不在联网名单里），不再只说「看控制台」
+        // 把服务器给的原因直接抬出来（比如域名不在联网名单里），不再只说「看控制台」
         var errors = [];
         if (!data1.ok) errors.push('识图：' + (data1.error || '保存失败'));
         if (!data2.ok) errors.push('内容分析：' + (data2.error || '保存失败'));
         if (!embRes.ok) errors.push('向量：' + (embRes.error || '保存失败'));
+        if (data1.ok || data2.ok || embRes.ok) updateModelGuide();
         toast('保存失败｜' + errors.join('；'), true, 9000);
       }
     } catch (e) {
