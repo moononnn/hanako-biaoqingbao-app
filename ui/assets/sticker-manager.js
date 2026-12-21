@@ -2313,7 +2313,22 @@
     setGuideState('guide-embedding', '向量', embeddingReady);
   }
 
+  // v0.10.2-dev.1 - 自定义 API 只放行清单里的域名，提前把名单摆在输入框下面
+  function fillCustomHostHints() {
+    var hosts = (window.__NETWORK_ALLOWED_HOSTS__ || []).filter(function (h) {
+      return h && h !== 'api.github.com' && h !== '127.0.0.1';
+    });
+    var text = hosts.length
+      ? '自定义接口会走 Hana 的联网名单，只放行这些域名：' + hosts.join('、') + '。别家域名会被宿主拦下；用别家请改用上面的「Hana 已配置模型」。'
+      : '';
+    ['vision-custom-host-hint', 'text-custom-host-hint', 'embedding-custom-host-hint'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.textContent = text;
+    });
+  }
+
   function openSettings() {
+    fillCustomHostHints();
     // 填充识图模型
     var vCfg = visionConfig;
     // v0.34.37 - 批量识图自动应用开关（即时保存，打开设置时刷一次真实状态）
@@ -2939,10 +2954,10 @@
       var data = await resp.json();
       if (!data.ok) console.warn('[embed save] server error:', data.error);
       if (data.ok) window.__EMBEDDING_CONFIG__ = cfg;
-      return data.ok;
+      return { ok: !!data.ok, error: data.error || '' };
     } catch (e) {
       console.warn('[embed save] network error:', e);
-      return false;
+      return { ok: false, error: e.message || '保存出错' };
     }
   }
 
@@ -3014,10 +3029,10 @@
       var data2 = await resp2.json();
 
       // v0.16.0 - 保存 Embedding 配置
-      var embOk = await saveEmbeddingConfig();
+      var embRes = await saveEmbeddingConfig();
 
       // v0.18.3 - 全部成功才算保存成功，否则报错且不关弹窗
-      if (data1.ok && data2.ok && embOk) {
+      if (data1.ok && data2.ok && embRes.ok) {
         visionConfig = vCfg;
         if (vCfg.customApiKey === '********') {
           visionConfig.customApiKey = window.__VISION_CONFIG__?.customApiKey || '';
@@ -3030,11 +3045,12 @@
         closeModal('settings-modal');
         toast('设置已保存');
       } else {
-        var failed = [];
-        if (!data1.ok) failed.push('识图');
-        if (!data2.ok) failed.push('分析');
-        if (!embOk) failed.push('向量');
-        toast('保存失败: ' + failed.join(' / ') + '，请看控制台日志', true);
+        // v0.10.2-dev.1 - 把服务器给的原因直接抬出来（比如域名不在联网名单里），不再只说「看控制台」
+        var errors = [];
+        if (!data1.ok) errors.push('识图：' + (data1.error || '保存失败'));
+        if (!data2.ok) errors.push('内容分析：' + (data2.error || '保存失败'));
+        if (!embRes.ok) errors.push('向量：' + (embRes.error || '保存失败'));
+        toast('保存失败｜' + errors.join('；'), true, 9000);
       }
     } catch (e) {
       toast('保存出错: ' + e.message, true);

@@ -128,7 +128,7 @@ import { readAgentChatModel } from '../lib/agent-model.js';
 import { callConfiguredTextModel, extractTextResponse } from '../lib/text-model.js';
 import { analyzeConversation } from '../lib/text-analysis.js';
 import { hostModelReady, callHostModel } from '../lib/model-host.js';
-import { resolveFetcher } from '../lib/net.js';
+import { resolveFetcher, checkCustomBaseUrl } from '../lib/net.js';
 import { readHiddenAgents, hideAgent, unhideAgent, filterHiddenAgents } from '../lib/hidden-agents.js';
 import { listHostAgents, refreshHostAgents } from '../lib/agent-name.js';
 // v0.1.46：下列几处导出/导入映射要用伙伴名单，宿主名单优先。
@@ -1581,6 +1581,11 @@ export default async function registerRoutes(app, ctx) {
     if (body.customApiKey !== undefined && body.customApiKey !== '' && body.customApiKey !== '********') {
       cfg.customApiKey = body.customApiKey;
     }
+    // v0.10.2-dev.1 - 自定义地址不在联网名单里就别存了：存下来也只会被 Hana 拦，先讲清楚。
+    if (cfg.source === 'custom' && cfg.customBaseUrl) {
+      const blocked = checkCustomBaseUrl(cfg.customBaseUrl);
+      if (!blocked.ok) return json({ ok: false, error: blocked.error }, 400);
+    }
     writeVisionConfig(cfg);
     return json({ ok: true, message: '模型配置已保存' });
   });
@@ -1637,9 +1642,11 @@ export default async function registerRoutes(app, ctx) {
       if (!baseUrl || !apiKey || !model) {
         return json({ ok: false, error: '配置不完整，请填写所有字段' });
       }
+      const blockedHost = checkCustomBaseUrl(baseUrl);
+      if (!blockedHost.ok) return json({ ok: false, error: blockedHost.error }, 200);
       // 1x1 红色 PNG
       const testImg = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
-      const resp = await fetch(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      const resp = await resolveFetcher(ctx)(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1784,6 +1791,11 @@ export default async function registerRoutes(app, ctx) {
     if (body.customApiKey !== undefined && body.customApiKey !== '' && body.customApiKey !== '********') {
       cfg.customApiKey = body.customApiKey;
     }
+    // v0.10.2-dev.1 - 自定义地址不在联网名单里就别存了：存下来也只会被 Hana 拦，先讲清楚。
+    if (cfg.source === 'custom' && cfg.customBaseUrl) {
+      const blocked = checkCustomBaseUrl(cfg.customBaseUrl);
+      if (!blocked.ok) return json({ ok: false, error: blocked.error }, 400);
+    }
     writeTextConfig(cfg);
     return json({ ok: true, message: '内容分析模型配置已保存' });
   });
@@ -1821,7 +1833,9 @@ export default async function registerRoutes(app, ctx) {
         if (!cfg.customBaseUrl || !cfg.customApiKey || !cfg.customModel) {
           return json({ ok: false, error: '请填写完整的自定义配置（API 地址 / Key / 模型名）' }, 400);
         }
-        const resp = await fetch(`${cfg.customBaseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        const blockedHost = checkCustomBaseUrl(cfg.customBaseUrl);
+        if (!blockedHost.ok) return json({ ok: false, error: blockedHost.error }, 200);
+        const resp = await resolveFetcher(ctx)(`${cfg.customBaseUrl.replace(/\/+$/, '')}/chat/completions`, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${cfg.customApiKey}`,
@@ -2406,8 +2420,10 @@ const GALLERY_SORT_MODES = ['added_desc', 'added_asc', 'tagged_desc', 'descripti
       if (!cfg.customBaseUrl || !cfg.customApiKey || !cfg.customModel) {
         return { ok: false, error: '请先在设置中配置自定义模型' };
       }
+      const blockedHost = checkCustomBaseUrl(cfg.customBaseUrl);
+      if (!blockedHost.ok) return { ok: false, error: blockedHost.error };
       try {
-        const resp = await fetch(`${cfg.customBaseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        const resp = await resolveFetcher(ctx)(`${cfg.customBaseUrl.replace(/\/+$/, '')}/chat/completions`, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${cfg.customApiKey}`,
@@ -3436,6 +3452,9 @@ const GALLERY_SORT_MODES = ['added_desc', 'added_asc', 'tagged_desc', 'descripti
       if (!apiKey || !baseUrl || !model) {
         return json({ ok: false, error: '未配置 Embedding 模型（请检查 provider/key/model 是否完整）' }, 400);
       }
+      // v0.10.2-dev.1 - 地址不在联网名单里，不用发了，直接说清楚
+      const blockedHost = checkCustomBaseUrl(baseUrl);
+      if (!blockedHost.ok) return json({ ok: false, error: blockedHost.error }, 200);
 
       // 发一条测试文本，验证 API 可调用 + 返回向量维度合理
       // App 里全局 fetch 不通，得走宿主的受控出口（清单 network 白名单放行对应域名）
@@ -3482,6 +3501,10 @@ const GALLERY_SORT_MODES = ['added_desc', 'added_asc', 'tagged_desc', 'descripti
         // v0.33.29 - 纸飞机识图入库自动向量开关（分享版默认关）
         autoVectorOnSave: typeof body.autoVectorOnSave === 'boolean' ? body.autoVectorOnSave : oldCfg.autoVectorOnSave === true,
       };
+      if (cfg.source === 'custom' && cfg.customBaseUrl) {
+        const blocked = checkCustomBaseUrl(cfg.customBaseUrl);
+        if (!blocked.ok) return json({ ok: false, error: blocked.error }, 400);
+      }
       writeEmbeddingConfig(cfg);
       return json({ ok: true, message: '配置已保存' });
     } catch (e) {
