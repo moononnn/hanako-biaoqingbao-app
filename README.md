@@ -59,7 +59,11 @@
 
 ### 6. 隐私与联网说明
 
-- 应用是宿主托管的，**网络访问由 Hana 按白名单放行**，目前只放行两个域名：`api.siliconflow.cn`、`api.github.com`；另加一个本机回环地址 `127.0.0.1`——那是宿主自己的端口，用来把图发进闲聊自带的表情包面板，出不了这台电脑。你在设置里填的模型地址如果不在域名名单里，请求会被宿主拦下来（这是 App 版的机制，比插件版那种通配权限更紧）。
+- 应用是宿主托管的，**网络访问由 Hana 按清单白名单放行**，名单里只有三类域名：
+  - 模型服务商：`api.siliconflow.cn`、`api.deepseek.com`、`api.openai.com`、`api.anthropic.com`、`openrouter.ai`、`api.moonshot.cn`、`open.bigmodel.cn`、`dashscope.aliyuncs.com`、`dashscope-intl.aliyuncs.com`、`ark.cn-beijing.volces.com`、`api.z.ai`、`api.minimax.chat`、`api.minimaxi.com`、`api.x.ai`、`api.groq.com`、`api.mistral.ai`、`generativelanguage.googleapis.com`、`qianfan.baidubce.com`、`api.hunyuan.cloud.tencent.com`、`spark-api-open.xf-yun.com`，给设置里的「自定义 API」用；
+  - `localhost`、`127.0.0.1`：本机回环，用来把图发进闲聊自带的表情包面板，或者连本机的模型服务（比如 Ollama），出不了这台电脑；
+  - `api.github.com`：只用来查询有没有新版本，只读版本信息。
+- 你在设置里填的自定义模型地址如果不在名单里（比如自己搭的中转地址），请求会被宿主拦下——保存或点「测试连通」时就会直接告诉你；名单里的服务商可以正常用，也可以改选「Hana 已配置模型」（走宿主自己的模型通道，不受这份名单管）。
 - 图库、图片、标签、分组定义、伙伴配图偏好、使用记录都存在本机的应用数据目录里（`app-data/biaoqingbao-app`），不上传；
 - 自定义 API Key 保存在本地配置中，设置页面只显示脱敏占位符；
 - 调用模型时，对应的文字或图片会发送给你选择的模型服务商；

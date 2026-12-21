@@ -69,6 +69,7 @@ test('清单里补了常见模型服务商，lib/net.js 读的就是这份清单
     'api.siliconflow.cn', 'api.deepseek.com', 'api.openai.com', 'dashscope.aliyuncs.com',
     'open.bigmodel.cn', 'api.moonshot.cn', 'ark.cn-beijing.volces.com', 'openrouter.ai',
     'api.minimaxi.com', 'api.groq.com', 'localhost',
+    'qianfan.baidubce.com', 'api.hunyuan.cloud.tencent.com', 'spark-api-open.xf-yun.com',
   ]) {
     assert.ok(net.readAllowedHosts().includes(host), `名单里缺 ${host}`);
   }

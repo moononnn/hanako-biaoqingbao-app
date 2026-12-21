@@ -4,7 +4,7 @@
 
 ## 待发
 
-- 0.10.2-dev.1（2026-12-21）：自定义 API 不再撞联网名单的墙。清单 allowedHosts 补上常见模型服务商（DeepSeek、OpenAI、通义百炼、智谱、月之暗面、火山方舟、MiniMax、OpenRouter、xAI、Groq、Mistral、Gemini，另加本机 localhost）；保存/测试时先查地址域名，不在名单内直接给中文原因并拒存；设置页自定义一栏列出放行域名；自定义请求统一走受控出口，被拦报错翻成能看懂的中文。发布前要请示 README ：第 6 条「目前只放行两个域名」已过时。
+- 0.10.2-dev.1（2026-12-21）：自定义 API 不再撞联网名单的墙。清单 allowedHosts 补上常见模型服务商（DeepSeek、OpenAI、通义百炼、智谱、月之暗面、火山方舟、MiniMax、OpenRouter、xAI、Groq、Mistral、Gemini，另加百度千帆、腾讯混元、讯飞星火与本机 localhost）；保存/测试时先查地址域名，不在名单内直接给中文原因并拒存；设置页自定义一栏列出放行域名；自定义请求统一走受控出口，被拦报错翻成能看懂的中文；README 第 6 条联网说明同步改成新名单。
 
 ## 已归档
 

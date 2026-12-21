@@ -93,6 +93,9 @@
       "api.groq.com",
       "api.mistral.ai",
       "generativelanguage.googleapis.com",
+      "qianfan.baidubce.com",
+      "api.hunyuan.cloud.tencent.com",
+      "spark-api-open.xf-yun.com",
       "localhost",
       "api.github.com",
       "127.0.0.1"
