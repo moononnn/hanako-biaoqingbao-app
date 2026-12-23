@@ -4,7 +4,7 @@
 
 ## 待发
 
-- 输入栏快捷按钮的线描气泡笑脸 SVG 换成生图小团子图标：参考应用图标里的绿色团子生图，白底抠成透明，裁成 256×256 的 `ui/assets/input-icon-blob.png`；manifest 指向新路径，旧的 `ui/assets/input-icon.svg` 删掉。
+- 输入栏快捷按钮的线描气泡笑脸 SVG 换成生图小团子图标：参考应用图标里的奶油白团子生图，白底抠成透明，裁成 256×256 的 `ui/assets/input-icon-tuanzi.png`（团子脑袋，薄荷绿粗描边）；manifest 指向新路径，旧的 `ui/assets/input-icon.svg` 删掉。中途试过一版深绿团子（input-icon-blob.png）不好看，已换掉。
 
 ## 已归档
 
