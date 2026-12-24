@@ -853,7 +853,9 @@ test('cards no longer render a title row or a source line', () => {
   assert.ok(!paper.includes('class="source"'), '不该再有来源小字');
   assert.ok(!paper.includes('顺手配的表情'));
   assert.ok(paper.includes('id="ctx-pos"') && paper.includes('id="ctx-fit"') && paper.includes('id="ctx-neg"'));
-  assert.ok(paper.includes('id="ctx-pin"') && paper.includes('class="ctx-break"'), '右键菜单要有收藏按钮，且在反馈四项后换行');
+  assert.ok(paper.includes('id="ctx-pin"'), '右键菜单要有收藏按钮');
+  assert.equal((paper.match(/class="ctx-row"/g) || []).length, 2, '七个键分成两行小胶囊');
+  assert.ok(!paper.includes('ctx-break') && !paper.includes('ctx-sep'), '旧方块的分隔线和强制换行都收掉了');
   assert.ok(!paper.includes('id="fb-card"') && !paper.includes('id="fb-chat-row"'), '常驻按钮的节点应该已经删了');
   assert.ok(!paper.includes('通过纸飞机发送'));
 });
