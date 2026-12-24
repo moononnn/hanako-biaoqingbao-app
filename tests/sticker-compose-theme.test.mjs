@@ -9,14 +9,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { deriveComposePalette, parseThemeColor } from "../ui/assets/sticker-compose-theme.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PANEL_CSS = fs.readFileSync(path.join(ROOT, "ui", "assets", "sticker-compose.css"), "utf8");
 const PANEL_HTML = fs.readFileSync(path.join(ROOT, "ui", "sticker-compose.html"), "utf8");
 const PANEL_JS = fs.readFileSync(path.join(ROOT, "ui", "assets", "sticker-compose.js"), "utf8");
 
-const LIGHT = PANEL_CSS.match(/:root\{([^}]*)\}/)?.[1] ?? "";
-const DARK = PANEL_CSS.match(/:root\[data-appearance=dark\]\{([^}]*)\}/)?.[1] ?? "";
+const LIGHT = PANEL_CSS.match(/:where\(:root\)\{([^}]*)\}/)?.[1] ?? "";
+const DARK = PANEL_CSS.match(/:where\(html\[data-appearance=dark\]\)\{([^}]*)\}/)?.[1] ?? "";
 
 function token(palette, name) {
   return palette.match(new RegExp(`${name}:([^;}]+)`))?.[1]?.trim() ?? "";
@@ -50,7 +51,7 @@ test("面板订阅宿主主题：切换主题不用重开面板", () => {
 });
 
 test("深色只换配色变量，布局一条不动", () => {
-  assert.ok(DARK, "要有 :root[data-appearance=dark] 这一块");
+  assert.ok(DARK, "要有 :where(html[data-appearance=dark]) 这一块");
   for (const name of ["--bg", "--surface", "--primary", "--soft", "--line", "--text", "--muted", "--ink-strong", "--accent", "--danger"]) {
     assert.ok(token(DARK, name), `深色要重定 ${name}`);
     assert.notEqual(token(DARK, name), token(LIGHT, name), `${name} 的深浅两套值不能一样`);
@@ -73,9 +74,107 @@ test("深色确实压暗了底、提亮了字", () => {
 
 test("颜色都走变量：规则里不再写死浅色十六进制", () => {
   const rules = PANEL_CSS
-    .replace(/:root\{[^}]*\}/, "")
-    .replace(/:root\[data-appearance=dark\]\{[^}]*\}/, "");
+    .replace(/:where\(:root\)\{[^}]*\}/, "")
+    .replace(/:where\(html\[data-appearance=dark\]\)\{[^}]*\}/, "");
   for (const hex of ["#f7f9f4", "#fdfcfa", "#315c4b", "#e6f3ed", "#d5e5dd", "#34483d", "#73877a", "#5dae8e", "#a55b67", "#fdecee", "#e4c3c8", "#c9dfd3"]) {
     assert.ok(!rules.includes(hex), `${hex} 应该只出现在配色块里，规则里要用 var()`);
   }
+});
+
+// ── 配色跟 Hana 当前主题走（sticker-compose-theme.js）────────────────────
+
+test("解析宿主主题颜色：hex / 8 位 hex / rgba 都认", () => {
+  assert.deepEqual(parseThemeColor("#F8F4ED"), { r: 248, g: 244, b: 237, a: 1 });
+  assert.deepEqual(parseThemeColor("#4B3A2814"), { r: 75, g: 58, b: 40, a: 0x14 / 255 });
+  assert.deepEqual(parseThemeColor("rgba(83, 125, 150, 0.08)"), { r: 83, g: 125, b: 150, a: 0.08 });
+  assert.equal(parseThemeColor(""), null);
+});
+
+test("浅色主题整套面板颜色跟着宿主主题走", () => {
+  const palette = deriveComposePalette({
+    bg: "#F8F4ED",
+    card: "#FCFAF5",
+    accent: "#537D96",
+    accentHover: "#456A80",
+    text: "#3B3D3F",
+    muted: "#6B6F73",
+    border: "rgba(122, 96, 88, 0.18)",
+    danger: "#8B3A3A",
+  });
+  assert.equal(palette["--surface"], "rgb(252, 250, 245)");
+  assert.equal(palette["--primary"], "rgb(69, 106, 128)");
+  assert.equal(palette["--primary-ink"], "rgb(255, 255, 255)");
+  assert.equal(palette["--ink-strong"], "rgb(69, 106, 128)");
+  assert.equal(palette["--line"], "rgb(225, 217, 210)");
+  assert.equal(palette["--soft"], "rgb(228, 230, 227)");
+  assert.equal(palette["--accent-ring"], "rgba(83, 125, 150, 0.16)");
+  assert.match(palette["--danger-soft"], /^rgb\(/);
+});
+
+test("浅色主题主色不够深时，压暗到白字读得清", () => {
+  const palette = deriveComposePalette({
+    bg: "#F5F8F3",
+    card: "#F9FBF7",
+    accent: "#5BA88C",
+    accentHover: "#4D9179",
+    text: "#2E3832",
+    muted: "#5E6B63",
+    border: "rgba(91, 168, 140, 0.22)",
+    danger: "#8B4A3A",
+  });
+  const m = palette["--primary"].match(/rgb\((\d+), (\d+), (\d+)\)/);
+  assert.ok(m, "--primary 要是 rgb(...)");
+  const lum = (r, g, b) => {
+    const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+  };
+  const ratio = 1.05 / (lum(+m[1], +m[2], +m[3]) + 0.05);
+  assert.ok(ratio >= 4.5, `浅色主按钮白字对比要够，现在 ${ratio.toFixed(2)}`);
+  assert.notEqual(palette["--primary"], "rgb(77, 145, 121)", "原主色不够深，应该被压暗");
+});
+
+test("深色主题实心按钮上的字翻成深墨", () => {
+  const palette = deriveComposePalette({
+    bg: "#383E43",
+    card: "#41484E",
+    accent: "#93BCD8",
+    accentHover: "#A6C8DF",
+    text: "#EBEEF0",
+    muted: "#C5CACE",
+    border: "rgba(225, 234, 240, 0.18)",
+    danger: "#C77070",
+  });
+  assert.equal(palette["--primary"], "rgb(147, 188, 216)");
+  assert.equal(palette["--primary-ink"], "rgb(56, 62, 67)");
+  // 深色主题原 accent 在 --soft 上只有约 3.9:1，要提亮到白字读得清（4.5:1）
+  assert.match(palette["--ink-strong"], /^rgb\(/);
+  assert.notEqual(palette["--ink-strong"], "rgb(147, 188, 216)");
+  assert.equal(palette["--surface"], "rgb(65, 72, 78)");
+  assert.match(palette["--danger-ink"], /^rgb\(/);
+});
+
+test("宿主主题变量还没到时不出面板色板，保住 CSS 兜底", () => {
+  assert.equal(deriveComposePalette({ bg: "#F8F1DF", accent: "" }), null);
+  assert.equal(deriveComposePalette({}), null);
+});
+
+test("面板接上主题换算：宿主主题表 + 跟随换主题", () => {
+  assert.match(PANEL_JS, /from '\.\/sticker-compose-theme\.js'/);
+  assert.match(PANEL_JS, /followComposePalette\(hana\)/);
+  const themeScript = fs.readFileSync(path.join(ROOT, "ui", "assets", "sticker-compose-theme.js"), "utf8");
+  assert.match(themeScript, /data-host-theme/);
+  assert.match(themeScript, /cssUrl/);
+  assert.match(themeScript, /MutationObserver/);
+  assert.match(themeScript, /document\.head/);
+  // 兜底色板用 :where 把特异性降到 0，宿主主题的 :root 变量才压得住
+  assert.match(PANEL_CSS, /:where\(:root\)/);
+  assert.match(PANEL_CSS, /:where\(html\[data-appearance=dark\]\)/);
+  // 主按钮文字跟 --primary 配套：深色主题翻成深墨，不再写死白字
+  assert.match(token(LIGHT, "--primary-ink"), /^#fff/i);
+  assert.match(token(DARK, "--primary-ink"), /^#fff/i);
+  assert.match(PANEL_CSS, /var\(--primary-ink\)/);
+  // 危险色改用面板自己的 --danger-ink（行内可换），不再直接用宿主的 --danger
+  assert.ok(token(LIGHT, "--danger-ink"), "浅色兜底要有 --danger-ink");
+  assert.ok(token(DARK, "--danger-ink"), "深色兜底要有 --danger-ink");
+  assert.match(PANEL_CSS, /var\(--danger-ink,var\(--danger\)\)/);
 });

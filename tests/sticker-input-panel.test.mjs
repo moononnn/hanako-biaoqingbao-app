@@ -203,7 +203,7 @@ test('UI executes failure retention, repeated binding and remount draft restorat
     observe(target) { this.targets.add(target); } unobserve(target) { this.targets.delete(target); } disconnect() { this.targets.clear(); }
   }
   const document = { hidden: false, getElementById(id) { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); }, createElement: () => new Element() };
-  const source = fs.readFileSync(new URL('../ui/assets/sticker-compose.js', import.meta.url), 'utf8').replace("import { hana } from './sdk.js';", '').replace("import { createStickerPreview } from './sticker-preview.js';", '').replace("import { moveSticker } from './sticker-reorder.js';", '');
+  const source = fs.readFileSync(new URL('../ui/assets/sticker-compose.js', import.meta.url), 'utf8').replace("import { hana } from './sdk.js';", '').replace("import { createStickerPreview } from './sticker-preview.js';", '').replace("import { moveSticker } from './sticker-reorder.js';", '').replace("import { followComposePalette } from './sticker-compose-theme.js';", '');
   const storage = { setItem: (key, value) => stored.set(key, value), getItem: key => stored.get(key), removeItem: key => stored.delete(key) };
   function mount() {
     const hana = { ready() {}, inputPanel: { getContext: () => ({ data: { ticket: 'ticket-a' } }), onContextChanged: fn => { onContext = fn; } },
@@ -269,7 +269,7 @@ function successUi({ stored = new Map(), send, completed = '', catalog = [], sav
     if (route.includes('/send')) { await send?.(); return { ok: true, json: async () => ({ ok: true }) }; }
     return { ok: true, json: async () => ({ ok: true, data: JSON.parse(JSON.stringify(catalog)), pinnedIds: [...pins], completedRequestId: completed }), blob: async () => ({}) };
   } } };
-  const source = fs.readFileSync(new URL('../ui/assets/sticker-compose.js', import.meta.url), 'utf8').replace("import { hana } from './sdk.js';", '').replace("import { createStickerPreview } from './sticker-preview.js';", '').replace("import { moveSticker } from './sticker-reorder.js';", '');
+  const source = fs.readFileSync(new URL('../ui/assets/sticker-compose.js', import.meta.url), 'utf8').replace("import { hana } from './sdk.js';", '').replace("import { createStickerPreview } from './sticker-preview.js';", '').replace("import { moveSticker } from './sticker-reorder.js';", '').replace("import { followComposePalette } from './sticker-compose-theme.js';", '');
   vm.runInNewContext(source, { document, hana, createStickerPreview: () => ({ bind() {}, hide() {}, dispose() {} }), moveSticker, sessionStorage: { setItem: (k, v) => stored.set(k, v), getItem: k => stored.get(k), removeItem: k => stored.delete(k) }, window: { innerWidth: 640, innerHeight: 480, addEventListener() {} }, crypto: cryptoStub, setInterval: () => 0, clearInterval() {}, queueMicrotask, URL: { createObjectURL: () => 'blob:mock', revokeObjectURL() {} } });
   return { get: id => document.getElementById(id), context: value => context(value), stored, requests };
 }

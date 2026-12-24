@@ -1,6 +1,7 @@
 import { hana } from './sdk.js';
 import { createStickerPreview } from './sticker-preview.js';
 import { moveSticker } from './sticker-reorder.js';
+import { followComposePalette } from './sticker-compose-theme.js';
 const $ = id => document.getElementById(id);
 // 深浅色跟宿主走：页头那段内联脚本先按地址上的 hana-theme-appearance 定好首帧，
 // 这里接宿主的主题变更（换主题不用重开面板）；宿主没这接口就用系统偏好定下的那个。
@@ -13,6 +14,8 @@ try {
   applyAppearance(hana.theme.getSnapshot());
   hana.theme.subscribe(applyAppearance);
 } catch { /* 老宿主没有主题接口 */ }
+// 整套配色跟着 Hana 当前主题走：宿主主题样式挂上后读 --bg / --accent 这些换算成面板变量。
+try { followComposePalette(hana); } catch { /* 拿不到主题就保持 CSS 兜底 */ }
 let active = false;
 let ticket = '', catalog = [], pinnedIds = [], selected = [], mode = 'pinned', busy = false, requestId = '', generation = 0;
 // 收藏分类：我的收藏里自己分的类。空 = 全部收藏，其余是分类 id。

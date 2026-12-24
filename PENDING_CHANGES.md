@@ -4,6 +4,9 @@
 
 ## 待发
 
+- 表情包输入面板的整套配色跟着 Hana 当前主题走（`ui/assets/sticker-compose-theme.js`）：按 `hana.theme` 给的 `cssUrl` 挂上宿主主题样式表，读 `--bg / --bg-card / --accent / --text / --border / --danger` 换算成面板变量写回行内；换主题（包括用户自定义主题）时跟着变，不用重开面板。背景、卡片、按钮、选中胶囊、搜索框、危险色、滚动条都随主题走。主按钮文字改跟 `--primary-ink` 配套，深色主题自动翻成深墨；读不到宿主主题时仍落到原来那两套浅绿/墨绿兜底。
+  - 验证：`sticker-compose-theme.test.mjs` 新增主题换算用例（含 4.5:1 对比度检查）；相关 88 项测试通过；拿 11 套内置主题实算过对比度，headless Edge 看过 4 套主题下的面板渲染图。
+
 - 输入栏快捷按钮的线描气泡笑脸 SVG 换成生图小团子图标：参考应用图标里的奶油白团子生图，白底抠成透明，裁成 256×256 的 `ui/assets/input-icon-tuanzi.png`（团子脑袋，薄荷绿粗描边）；manifest 指向新路径，旧的 `ui/assets/input-icon.svg` 删掉。中途试过一版深绿团子（input-icon-blob.png）不好看，已换掉。
 
 ## 已归档
