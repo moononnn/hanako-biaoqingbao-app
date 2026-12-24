@@ -4,6 +4,8 @@
 
 ## 待发
 
+- 表情包输入面板自动识别宿主主题的背景花纹：主题在 `:root` / `body` 上带了 `background-image`（东篱下、东森这种自带底图的）时，给 html 打 `data-host-pattern`，并给 body 压一层 50% 底色的蒙版把花纹淡下来；纯色主题不受影响。检测在 `sticker-compose-theme.js` 的 `applyHostPattern()`，换主题时跟着重新判断。
+
 - 表情包输入面板的图库/收藏图块不再在图片下方显示标题文字，只留方图；标题退到图片按钮的 `aria-label`，鼠标悬停/聚焦时的放大预览仍照旧带文字（改了一处测试断言：原来断言图块下 caption 文字同步刷新，现在改成断言不再生成标题节点、目录里的 description 已更新）。
 - 表情包输入面板的整套配色跟着 Hana 当前主题走（`ui/assets/sticker-compose-theme.js`）：按 `hana.theme` 给的 `cssUrl` 挂上宿主主题样式表，读 `--bg / --bg-card / --accent / --text / --border / --danger` 换算成面板变量写回行内；换主题（包括用户自定义主题）时跟着变，不用重开面板。背景、卡片、按钮、选中胶囊、搜索框、危险色、滚动条都随主题走。主按钮文字改跟 `--primary-ink` 配套，深色主题自动翻成深墨；读不到宿主主题时仍落到原来那两套浅绿/墨绿兜底。
   - 验证：`sticker-compose-theme.test.mjs` 新增主题换算用例（含 4.5:1 对比度检查）；相关 88 项测试通过；拿 11 套内置主题实算过对比度，headless Edge 看过 4 套主题下的面板渲染图。

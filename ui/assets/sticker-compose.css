@@ -74,3 +74,7 @@ header{height:28px;padding-right:24px}
    用 :where 把特异性降到 0，宿主主题的 :root 变量才压得住它（配色真正跟宿主走时由
    sticker-compose-theme.js 写行内；拿不到宿主主题时才落到这一套）。*/
 :where(html[data-appearance=dark]){color-scheme:dark;--bg:#1f2b26;--surface:#28352f;--primary:#3f8c6f;--primary-ink:#fff;--soft:rgba(126,196,166,.16);--line:#384941;--text:#dce8e1;--muted:#9aada2;--ink-strong:#a7e3c6;--accent:#74c4a0;--accent-ring:rgba(116,196,160,.22);--danger:#dd8f9b;--danger-ink:#dd8f9b;--danger-soft:rgba(221,143,155,.14);--danger-line:rgba(221,143,155,.38);--thumb:#3d5148;--chip-ink:#0d1714cc;--chip-shadow:#00000055;--scrim:#00000080;--shadow-dialog:rgba(0,0,0,.5);--shadow-menu:rgba(0,0,0,.45);--shadow-preview:rgba(0,0,0,.5);--refresh-line:#40564b;--fav:#ff708c;--fav-shadow:rgba(0,0,0,.6)}
+
+/* 宿主主题自带花纹/底图时（sticker-compose-theme.js 检测后会写到 html 的 data-host-pattern），
+   给 body 压一层半透明底色纱，让花纹淡一点；没花纹的主题不受影响。 */
+html[data-host-pattern] body{background-color:var(--pattern-mask,var(--bg))!important}

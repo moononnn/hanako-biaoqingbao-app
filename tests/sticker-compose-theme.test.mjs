@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { deriveComposePalette, parseThemeColor } from "../ui/assets/sticker-compose-theme.js";
+import { deriveComposePalette, hasBackgroundPattern, parseThemeColor } from "../ui/assets/sticker-compose-theme.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PANEL_CSS = fs.readFileSync(path.join(ROOT, "ui", "assets", "sticker-compose.css"), "utf8");
@@ -109,6 +109,7 @@ test("浅色主题整套面板颜色跟着宿主主题走", () => {
   assert.equal(palette["--soft"], "rgb(228, 230, 227)");
   assert.equal(palette["--accent-ring"], "rgba(83, 125, 150, 0.16)");
   assert.match(palette["--danger-soft"], /^rgb\(/);
+  assert.equal(palette["--pattern-mask"], "rgba(248, 244, 237, 0.5)");
 });
 
 test("浅色主题主色不够深时，压暗到白字读得清", () => {
@@ -177,4 +178,14 @@ test("面板接上主题换算：宿主主题表 + 跟随换主题", () => {
   assert.ok(token(LIGHT, "--danger-ink"), "浅色兜底要有 --danger-ink");
   assert.ok(token(DARK, "--danger-ink"), "深色兜底要有 --danger-ink");
   assert.match(PANEL_CSS, /var\(--danger-ink,var\(--danger\)\)/);
+});
+
+test("识别宿主主题背景花纹：有底图的主题压一层底色纱，纯色主题不受影响", () => {
+  assert.equal(hasBackgroundPattern(""), false);
+  assert.equal(hasBackgroundPattern("none"), false);
+  assert.equal(hasBackgroundPattern("linear-gradient(rgba(248, 240, 220, 0.78), rgba(248, 240, 220, 0.78)), url(\"data:image/webp;base64,xx\")"), true);
+  assert.equal(hasBackgroundPattern("url(\"themes/wallpaper.jpg\")"), true);
+  assert.match(PANEL_CSS, /html\[data-host-pattern\] body\{background-color:var\(--pattern-mask,var\(--bg\)\)!important\}/);
+  const themeScript = fs.readFileSync(path.join(ROOT, "ui", "assets", "sticker-compose-theme.js"), "utf8");
+  assert.match(themeScript, /dataset\.hostPattern/);
 });

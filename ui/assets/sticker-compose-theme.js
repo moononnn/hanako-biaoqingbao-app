@@ -25,11 +25,14 @@ export const MANAGED_VARS = [
   '--danger-line',
   '--thumb',
   '--refresh-line',
+  '--pattern-mask',
 ];
 
 const WHITE = { r: 255, g: 255, b: 255 };
 const BLACK = { r: 0, g: 0, b: 0 };
 const CONTRAST_ON_WHITE = 4.5;
+// 宿主主题自带底图/花纹时，给 body 压的那层底色纱的不透明度。
+const PATTERN_MASK_ALPHA = 0.5;
 
 export function parseThemeColor(input) {
   const text = String(input || '').trim();
@@ -177,7 +180,32 @@ export function deriveComposePalette(raw) {
     '--danger-line': rgb(mix(danger, bg, isDark ? 0.38 : 0.28)),
     '--thumb': rgb(mix(text, bg, isDark ? 0.42 : 0.22)),
     '--refresh-line': rgb(mix(accent, bg, isDark ? 0.36 : 0.22)),
+    '--pattern-mask': rgba({ ...bg, a: PATTERN_MASK_ALPHA }),
   };
+}
+
+/** 宿主主题有没有给背景加花纹/底图（:root 或 body 上的 background-image）。 */
+export function hasBackgroundPattern(value) {
+  const text = String(value || '').trim().toLowerCase();
+  if (!text || text === 'none' || text === 'initial' || text === 'unset') return false;
+  return text.includes('url(') || text.includes('gradient(');
+}
+
+/** 读一下宿主主题有没有背景花纹，结果写到 html 的 data-host-pattern，CSS 据此压一层蒙版。 */
+export function applyHostPattern() {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return false;
+  const read = (element) => {
+    try {
+      return element ? getComputedStyle(element).backgroundImage : '';
+    } catch {
+      return '';
+    }
+  };
+  const pattern = hasBackgroundPattern(read(document.documentElement)) || hasBackgroundPattern(read(document.body));
+  const root = document.documentElement;
+  if (pattern) root.dataset.hostPattern = 'true';
+  else delete root.dataset.hostPattern;
+  return pattern;
 }
 
 function readHostVars() {
@@ -198,6 +226,7 @@ function readHostVars() {
 /** 读一次宿主主题变量写进面板变量；宿主样式还没到或缺关键色就返回 false。 */
 export function applyComposePalette() {
   if (typeof document === 'undefined') return false;
+  applyHostPattern();
   const palette = deriveComposePalette(readHostVars());
   if (!palette) return false;
   const root = document.documentElement;
