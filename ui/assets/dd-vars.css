@@ -7,6 +7,7 @@
   --accent: var(--primary);
   --accent-deep: var(--primary-dark);
   --accent-soft: var(--primary-light);
-  --dd-thumb: #c9dfd3;
-  --dd-thumb-hover: #5dae8e;
+  --dd-ring: rgba(var(--primary-rgb), .16);
+  --dd-thumb: var(--thumb);
+  --dd-thumb-hover: var(--primary);
 }

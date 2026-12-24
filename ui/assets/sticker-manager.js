@@ -205,8 +205,8 @@
   function toast(msg, isErr, durationMs) {
     var el = document.createElement('div');
     el.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:8px 20px;border-radius:20px;font-size:13px;z-index:300;box-shadow:0 4px 12px rgba(0,0,0,.15);pointer-events:none;transition:opacity .3s';
-    el.style.background = isErr ? '#c45a4e' : 'var(--primary)';
-    el.style.color = '#fff';
+    el.style.background = isErr ? 'var(--danger)' : 'var(--primary)';
+    el.style.color = 'var(--primary-ink, #fff)';
     el.textContent = msg;
     document.body.appendChild(el);
     requestAnimationFrame(function () { el.style.opacity = '1'; });
@@ -2229,7 +2229,7 @@
         showUpdateResult({
           title: '🎉 发现新版本',
           body: bodyHtml,
-          actions: '<a href="' + data.downloadUrl + '" target="_blank" class="btn" style="text-decoration:none;background:var(--primary);color:#fff;border-color:var(--primary)">⬇ 下载更新</a>'
+          actions: '<a href="' + data.downloadUrl + '" target="_blank" class="btn" style="text-decoration:none;background:var(--primary);color:var(--primary-ink,#fff);border-color:var(--primary)">⬇ 下载更新</a>'
             + '<a href="' + data.updateUrl + '" target="_blank" class="btn" style="text-decoration:none">查看详情 →</a>',
           repoUrl: data.repoUrl,
           okText: '稍后再说',
@@ -2523,7 +2523,7 @@
     btn.title = '纸飞机能做什么';
     btn.setAttribute('aria-label', '纸飞机能做什么');
     btn.style.cssText = 'margin-left:6px;width:20px;height:20px;border-radius:50%;border:1px solid var(--primary-light);background:var(--primary-light);color:var(--primary-dark);font-size:12px;font-weight:600;line-height:1;cursor:pointer;padding:0;flex:none;transition:background .15s,color .15s,border-color .15s;';
-    btn.addEventListener('mouseenter', function () { btn.style.background = 'var(--primary)'; btn.style.color = '#fff'; btn.style.borderColor = 'var(--primary)'; });
+    btn.addEventListener('mouseenter', function () { btn.style.background = 'var(--primary)'; btn.style.color = 'var(--primary-ink, #fff)'; btn.style.borderColor = 'var(--primary)'; });
     btn.addEventListener('mouseleave', function () { btn.style.background = 'var(--primary-light)'; btn.style.color = 'var(--primary-dark)'; btn.style.borderColor = 'var(--primary-light)'; });
     btn.addEventListener('click', openBallHelp);
     anchor.insertAdjacentElement('afterend', btn);
@@ -2552,7 +2552,7 @@
         '#ball-help-modal .bh-p{font-size:12px;line-height:1.6;color:var(--text-muted);margin:0}',
         '#ball-help-modal .bh-note{margin:12px 16px 0;padding:9px 12px;border-radius:12px;background:var(--primary-light);color:var(--primary-dark);font-size:11.5px;line-height:1.55}',
         '#ball-help-modal .bh-foot{display:flex;justify-content:flex-end;padding:14px 16px 16px}',
-        '#ball-help-modal .bh-ok{border:none;border-radius:999px;padding:9px 22px;background:var(--primary);color:#fff;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 6px 16px rgba(93,174,142,.28)}',
+        '#ball-help-modal .bh-ok{border:none;border-radius:999px;padding:9px 22px;background:var(--primary);color:var(--primary-ink,#fff);font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 6px 16px rgba(93,174,142,.28)}',
         '#ball-help-modal .bh-ok:hover{background:var(--primary-dark)}'
       ].join('\n');
       document.head.appendChild(st);
