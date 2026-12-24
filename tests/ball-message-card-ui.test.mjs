@@ -34,7 +34,7 @@ function fakeElement(height = 0, natural = { naturalWidth: 600, naturalHeight: 4
 
 function ui(context, fetch, initialSearch = '', viewport = { width: 314, height: 51 }, pathname = '/paper-plane-message.html', timers = null, intervals = null, chromeSet = null, initialLifecycle = { visible: true, active: true }, displayConfig = null) {
   const elements = Object.fromEntries(['image', 'caption', 'card-head', 'status', 'fb-toast',
-    'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-chat', 'ctx-del',
+    'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-pin', 'ctx-chat', 'ctx-del',
     'del-confirm', 'del-yes', 'del-no', 'deleted-note']
     .map(key => [key, fakeElement(key === 'message' ? 240 : 0)]));
   // 页面里确认条和删后占位是 hidden 开局，测试夹具跟着走
@@ -46,6 +46,9 @@ function ui(context, fetch, initialSearch = '', viewport = { width: 314, height:
   let lifecycleSnapshot = initialLifecycle;
   const calls = [];
   const resizeRequests = [];
+  // 收藏到快捷面板（纸飞机收藏 pinnedIds）的假账本
+  const ballPinned = new Set();
+  const ballPinMode = { fail: false };
   // v0.1.42 - 现场日志走自己的通道（不计入「卡片数据请求」），测试要单独拿到它。
   const debugNotes = [];
   // v0.1.27 - 卡头标题走 hana.chrome.set，这里把它收下来当断言依据。
@@ -94,13 +97,23 @@ function ui(context, fetch, initialSearch = '', viewport = { width: 314, height:
         if (route.startsWith('/api/message-card/chat')) {
           return { ok: true, json: async () => ({ ok: true, data: null }) };
         }
+        // 右键「收藏」读/写的是纸飞机收藏那份 pinnedIds，算卡片自己的状态请求
+        if (route === '/api/ball/config') {
+          return { ok: true, json: async () => ({ ok: true, data: { pinnedIds: [...ballPinned] } }) };
+        }
+        if (route === '/api/ball/pin') {
+          if (ballPinMode.fail) return { ok: true, json: async () => ({ ok: false, error: '写不进去' }) };
+          const body = JSON.parse(init?.body || '{}');
+          if (body.pinned) ballPinned.add(body.stickerId); else ballPinned.delete(body.stickerId);
+          return { ok: true, json: async () => ({ ok: true, pinnedIds: [...ballPinned] }) };
+        }
         calls.push({ route, init });
         return fetch(route, init);
       } },
     },
   };
   vm.runInNewContext(source, sandbox);
-  return { elements, calls, resizeRequests, chromeSets, debugNotes, change: value => onContext(value),
+  return { elements, calls, resizeRequests, chromeSets, debugNotes, ballPinned, ballPinMode, change: value => onContext(value),
     setSearch: value => { search.value = value; },
     lifecycleChange: value => { lifecycleSnapshot = value; onLifecycle?.(value); },
     // 身份晚一拍才补上时，卡片得能靠“页面重新可见”自愈
@@ -840,6 +853,7 @@ test('cards no longer render a title row or a source line', () => {
   assert.ok(!paper.includes('class="source"'), '不该再有来源小字');
   assert.ok(!paper.includes('顺手配的表情'));
   assert.ok(paper.includes('id="ctx-pos"') && paper.includes('id="ctx-fit"') && paper.includes('id="ctx-neg"'));
+  assert.ok(paper.includes('id="ctx-pin"') && paper.includes('class="ctx-break"'), '右键菜单要有收藏按钮，且在反馈四项后换行');
   assert.ok(!paper.includes('id="fb-card"') && !paper.includes('id="fb-chat-row"'), '常驻按钮的节点应该已经删了');
   assert.ok(!paper.includes('通过纸飞机发送'));
 });
@@ -1185,4 +1199,46 @@ test('卡头标题走页面自己交的那条路（显式 show、revision 递增
   const delivery = fs.readFileSync(new URL('../lib/sticker-delivery.js', import.meta.url), 'utf8');
   assert.ok(delivery.includes('cardTitleFor('), '投递时必须把真实标题算进 card.title，否则重建后回落成默认文字');
   assert.ok(viewSource.includes('chromeRevision += 1'), '同一视图内 revision 必须严格递增');
+});
+
+test('右键「收藏」把伙伴发的表情收进快捷面板，再点一下移出', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA));
+  state.elements['ctx-menu'].hidden = true;
+  await settle();
+  const menuEvent = { preventDefault() {}, stopPropagation() {}, clientX: 5, clientY: 5 };
+  state.elements.image.events.contextmenu(menuEvent);
+  await settle();
+  assert.equal(state.elements['ctx-pin'].hidden, false, '有 stickerId 就给收藏入口');
+  assert.equal(state.elements['ctx-pin'].textContent, '收藏');
+  assert.equal(state.elements['ctx-pin'].dataset.checked, '0');
+  state.elements['ctx-pin'].events.click();
+  await settle();
+  assert.equal(state.ballPinned.has('stk-one'), true, '收藏写进纸飞机收藏那份 pinnedIds');
+  assert.equal(state.elements['ctx-pin'].textContent, '已收藏');
+  assert.equal(state.elements['ctx-pin'].dataset.checked, '1');
+  assert.equal(state.elements['fb-toast'].textContent, '已收藏进面板');
+  assert.ok(!state.calls.some(call => call.route === '/api/ball/pin'), '收藏请求走自己的通道，不算卡片数据请求');
+  state.elements['ctx-menu'].hidden = true;
+  state.elements.image.events.contextmenu(menuEvent);
+  await settle();
+  assert.equal(state.elements['ctx-pin'].textContent, '已收藏', '再开菜单还是已收藏');
+  state.elements['ctx-pin'].events.click();
+  await settle();
+  assert.equal(state.ballPinned.has('stk-one'), false, '再点一下移出收藏');
+  assert.equal(state.elements['ctx-pin'].textContent, '收藏');
+});
+
+test('右键收藏失败：退回未收藏并说清原因', async () => {
+  const state = ui({ cardInstanceId: idA, embeddedSessionId: 'session-one' }, () => response(idA));
+  state.ballPinMode.fail = true;
+  state.elements['ctx-menu'].hidden = true;
+  await settle();
+  state.elements.image.events.contextmenu({ preventDefault() {}, stopPropagation() {}, clientX: 5, clientY: 5 });
+  await settle();
+  state.elements['ctx-pin'].events.click();
+  await settle();
+  assert.equal(state.ballPinned.has('stk-one'), false, '失败不能留在收藏里');
+  assert.equal(state.elements['ctx-pin'].textContent, '收藏', '状态要退回未收藏');
+  assert.equal(state.elements['ctx-pin'].dataset.checked, '0');
+  assert.match(state.elements['fb-toast'].textContent, /没收藏成/);
 });

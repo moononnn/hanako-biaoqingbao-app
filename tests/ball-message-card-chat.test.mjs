@@ -70,7 +70,7 @@ function createDom() {
 }
 
 const CARD_IDS = ['image', 'caption', 'status', 'fb-toast',
-  'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-chat',
+  'ctx-menu', 'ctx-pos', 'ctx-fit', 'ctx-neg', 'ctx-misfit', 'ctx-pin', 'ctx-chat',
   'chat-panel', 'chat-thumb', 'chat-collapse', 'chat-msgs', 'chat-input', 'chat-send-btn'];
 
 // 节点里的文本要递归收：视图把文字放在子孙 span 上，只看直接子节点的 textContent 会拿到空字符串。
@@ -114,6 +114,7 @@ function mount({ fetch, record = {} }) {
           return { ok: true, json: async () => ({ ok: true, data: { sizeMode: 'auto', smallImageFit: true } }) };
         }
         if (route.startsWith('/api/message-card-context')) return { ok: true, json: async () => ({ ok: true }) };
+        if (route === '/api/ball/config') return { ok: true, json: async () => ({ ok: true, data: { pinnedIds: [] } }) };
         calls.push({ route, init });
         return fetch(route, init);
       } },

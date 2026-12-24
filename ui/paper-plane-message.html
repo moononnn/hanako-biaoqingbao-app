@@ -81,6 +81,7 @@ img{max-height:min(320px, calc(100vh - 12px))}
 .ctx-tile[data-tone="fit"][data-checked="1"]{background:#fdf4e5;color:#b78432}
 .ctx-tile[data-tone="hate"][data-checked="1"]{background:#fcebf1;color:#bd5a78}
 .ctx-tile[data-tone="misfit"][data-checked="1"]{background:#e9f1f7;color:#52799a}
+.ctx-tile[data-tone="pin"][data-checked="1"]{background:#f1eefb;color:#6c5fa8}
 /* v0.8.3 - 选中不再在右上角打勾：图标自己变成实心带色，比一个小勾好认得多 */
 .ctx-tile[data-checked="1"] svg{fill:currentColor}
 .ctx-tile[data-checked="1"] span{font-weight:600}
@@ -95,6 +96,8 @@ img{max-height:min(320px, calc(100vh - 12px))}
 .ctx-tile[data-tip]:hover::after{opacity:1;transform:translateX(-50%) translateY(0)}
 /* 2026-12-17 - 「删除这张图」：跟前五项反馈不是一回事（不可撤销），隔一道细线、用告警色 */
 .ctx-sep{width:1px;align-self:stretch;margin:6px 4px;background:#e9efe8}
+/* 七个键排一行放不进 314 宽的聊天列：在反馈四项后面强制换行，第一行四个反馈、第二行收藏/聊聊/删除 */
+.ctx-break{flex-basis:100%;height:0}
 .ctx-tile.ctx-danger{color:#bd5a4f}
 .ctx-tile.ctx-danger:hover{background:#fdf0ec}
 /* 确认条和删后占位都在卡片里自己画，不靠浏览器 confirm，也不留破图 */
@@ -144,6 +147,11 @@ img{max-height:min(320px, calc(100vh - 12px))}
     <button class="ctx-tile" id="ctx-misfit" type="button" role="menuitem" data-tone="misfit" data-tip="图没错，这次场景不搭" aria-label="图没错，这次场景不搭">
       <svg class="ic-cloud" viewBox="0 0 24 24" aria-hidden="true"><path vector-effect="non-scaling-stroke" transform="translate(12 12) scale(.88) translate(-12 -12)" d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
       <span>不应景</span>
+    </button>
+    <span class="ctx-break" aria-hidden="true"></span>
+    <button class="ctx-tile" id="ctx-pin" type="button" role="menuitem" data-tone="pin" data-tip="收藏进快捷面板" aria-label="收藏进快捷面板">
+      <svg class="ic-bookmark" viewBox="0 0 24 24" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M6.5 3.5h11a1 1 0 0 1 1 1v15.6l-6.5-4.1-6.5 4.1V4.5a1 1 0 0 1 1-1Z"/></svg>
+      <span>收藏</span>
     </button>
     <button class="ctx-tile ctx-soft" id="ctx-chat" type="button" role="menuitem" data-tip="和小花聊聊这张图" aria-label="和小花聊聊这张图">
       <svg class="ic-bubble" viewBox="0 0 24 24" aria-hidden="true"><path vector-effect="non-scaling-stroke" transform="translate(12 12) scale(.92) translate(-12 -12)" d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>

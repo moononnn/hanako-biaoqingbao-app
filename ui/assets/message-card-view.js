@@ -153,6 +153,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   const ctxFit = document.getElementById('ctx-fit');
   const ctxNeg = document.getElementById('ctx-neg');
   const ctxMisfit = document.getElementById('ctx-misfit');
+  const ctxPin = document.getElementById('ctx-pin');
   const ctxChat = document.getElementById('ctx-chat');
   // 2026-12-17 - 右键菜单尾部的「删除」+ 卡片里自己的确认条与删后占位
   const ctxDel = document.getElementById('ctx-del');
@@ -177,6 +178,9 @@ export function mountMessageCard({ showCaption = false } = {}) {
   let boundSessionId = '';
   let feedback = null;
   let feedbackKind = null;
+  // 收藏进快捷面板（和面板里「我的收藏」/纸飞机收藏同一份 pinnedIds）
+  let pinned = false;
+  let pinPending = false;
   let pending = false;
   let queuedTap = null;
   let toastTimer = null;
@@ -1362,6 +1366,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
       feedback = result.data.feedback || null;
       feedbackKind = result.data.feedbackKind || null;
       chatStickerId = String(result.data.stickerId || '');
+      pinned = false;
+      void refreshPinState();
       // 图库里还认得这张图，右键菜单才给反馈入口。
       // 关掉「小图自适应」时图片放大填满档位宽；开着就按原尺寸（不放大防糊）。
       applyImageUpscale();
@@ -1391,6 +1397,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
       feedback = null;
       feedbackKind = null;
       chatStickerId = '';
+      pinned = false;
       resetChatState();
       clearImage();
       syncChatEntry();
@@ -1425,6 +1432,47 @@ export function mountMessageCard({ showCaption = false } = {}) {
     else element.textContent = label;
   }
 
+  // 卡片上右键菜单的「收藏」：收藏进表情包快捷面板（我的收藏）。
+  async function refreshPinState() {
+    const id = chatStickerId;
+    if (!id) { pinned = false; syncContextMenu(); return; }
+    try {
+      const response = await hana.api.fetch('/api/ball/config');
+      const result = await response.json().catch(() => null);
+      if (chatStickerId !== id) return;
+      if (result?.ok && Array.isArray(result.data?.pinnedIds)) {
+        pinned = result.data.pinnedIds.includes(id);
+        syncContextMenu();
+      }
+    } catch { /* 读不到就先当未收藏，点的时候再对账 */ }
+  }
+
+  async function togglePin() {
+    if (!chatStickerId || pinPending) return;
+    const id = chatStickerId;
+    const previous = pinned;
+    pinPending = true;
+    pinned = !previous;
+    syncContextMenu();
+    try {
+      const response = await hana.api.fetch('/api/ball/pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stickerId: id, pinned }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!result?.ok) throw new Error(result?.error || '没收藏成');
+      if (chatStickerId === id && Array.isArray(result.pinnedIds)) pinned = result.pinnedIds.includes(id);
+      showToast(pinned ? '已收藏进面板' : '已从面板移出收藏');
+    } catch (error) {
+      if (chatStickerId === id) pinned = previous;
+      showToast('没收藏成：' + (error?.message || '出错了'), true);
+    } finally {
+      pinPending = false;
+      syncContextMenu();
+    }
+  }
+
   function syncContextMenu() {
     const like = feedback === 'positive' && (feedbackKind === 'image' || feedbackKind === 'both');
     const fit = feedback === 'positive' && (feedbackKind === 'context' || feedbackKind === 'both');
@@ -1437,6 +1485,10 @@ export function mountMessageCard({ showCaption = false } = {}) {
     markCtxItem(ctxFit, true, fit, fit ? '已应景' : '应景');
     markCtxItem(ctxNeg, true, negative, negative ? '已反馈' : '不喜欢');
     markCtxItem(ctxMisfit, true, misfit, misfit ? '已记下' : '不应景');
+    if (ctxPin) {
+      markCtxItem(ctxPin, Boolean(chatStickerId), pinned, pinned ? '已收藏' : '收藏');
+      ctxPin.disabled = pinPending;
+    }
     if (ctxChat) {
       ctxChat.hidden = !chatStickerId;
       ctxChat.disabled = chatOpen;
@@ -1454,6 +1506,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
     const canFeedback = Boolean(chatStickerId);
     const canChat = Boolean(chatStickerId) && !chatOpen;
     if (!canFeedback && !canChat) return;
+    void refreshPinState();
     event.preventDefault();
     event.stopPropagation();
     syncContextMenu();
@@ -1542,6 +1595,8 @@ export function mountMessageCard({ showCaption = false } = {}) {
     chatStickerId = '';
     feedback = null;
     feedbackKind = null;
+    pinned = false;
+    pinPending = false;
     resetChatState();
     clearImage();
     if (caption) caption.textContent = '';
@@ -1587,6 +1642,7 @@ export function mountMessageCard({ showCaption = false } = {}) {
   ctxFit?.addEventListener('click', () => { closeContextMenu(); sendFeedback('context'); });
   ctxNeg?.addEventListener('click', () => { closeContextMenu(); sendFeedback('negative'); });
   ctxMisfit?.addEventListener('click', () => { closeContextMenu(); sendFeedback('misfit'); });
+  ctxPin?.addEventListener('click', () => { closeContextMenu(); void togglePin(); });
   ctxChat?.addEventListener('click', () => { closeContextMenu(); openChat(); });
   ctxDel?.addEventListener('click', () => { closeContextMenu(); openDeleteConfirm(); });
   delYes?.addEventListener('click', () => confirmDelete());
