@@ -245,7 +245,8 @@ function render() {
     pick.setAttribute('aria-pressed', String(selected.includes(item.id)));
     pick.title = '加入或移出待发送区';
     pick.append(makeImage(item.id, true));
-    const label = document.createElement('span'); label.className = 'caption'; label.textContent = item.description || '表情包'; pick.append(label); tile.append(pick);
+    // 图下面不再显示标题；鼠标停上去的放大预览里还带着它（sticker-preview）。
+    pick.setAttribute('aria-label', item.description || '表情包'); tile.append(pick);
     // 图角上的标记：管理态是「勾选圈」，图库页是「收藏角标」。两个都是能点的按钮。
     if (managing) {
       const on = selectedManage.has(item.id);

@@ -344,7 +344,8 @@ test('right-click title editor reuses homepage update and keeps edits/dialog on 
     { action: 'update', id: 'cat', description: '呆猫八条，戴着粉色蝴蝶结' },
     { action: 'update', id: 'cat', description: '呆猫八条，戴着粉色蝴蝶结' },
   ]);
-  assert.equal(ui.get('gallery').children[0].children[0].children[1].textContent, '呆猫八条，戴着粉色蝴蝶结');
+  assert.equal(catalog[0].description, '呆猫八条，戴着粉色蝴蝶结');
+  assert.equal(ui.get('gallery').children[0].children[0].children.length, 1, '图块下不再有标题节点');
   assert.deepEqual(catalog[0].keywords, ['原关键词']);
 });
 test('success clears draft even when visibility changes while the send is pending', async () => {
@@ -376,4 +377,13 @@ test('remount reconciles a missed success receipt against backend completion and
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(ui.get('text').value, ''); assert.equal(ui.get('queue').children.length, 0);
   assert.equal(ui.get('text').disabled, false); assert.equal(stored.size, 0);
+});
+test('gallery tiles hide the caption under images; hover preview still shows the title', () => {
+  const composeJs = fs.readFileSync(new URL('../ui/assets/sticker-compose.js', import.meta.url), 'utf8');
+  const composeCss = fs.readFileSync(new URL('../ui/assets/sticker-compose.css', import.meta.url), 'utf8');
+  const previewJs = fs.readFileSync(new URL('../ui/assets/sticker-preview.js', import.meta.url), 'utf8');
+  assert.ok(!composeJs.includes("className = 'caption'"), '图块下不再生成 caption');
+  assert.ok(!composeCss.includes('.caption{'), 'caption 样式一起收掉');
+  assert.match(composeJs, /pick\.setAttribute\('aria-label', item\.description \|\| '表情包'\)/, '标题退到无障碍标签里');
+  assert.match(previewJs, /caption\.textContent = description\(id\) \|\| '表情包'/, '悬停放大预览仍带文字');
 });
