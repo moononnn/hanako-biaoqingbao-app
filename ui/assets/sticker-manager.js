@@ -1311,7 +1311,7 @@
           + '<button class="edit-btn" data-id="' + escHtml(s.id) + '">编辑</button>'
           + '<button class="retag-btn" data-id="' + escHtml(s.id) + '">识图</button>'
           + '<button class="group-btn" data-id="' + escHtml(s.id) + '">分组</button>'
-          + '<button class="ball-pin-btn' + (ballPinned ? ' active' : '') + '" data-id="' + escHtml(s.id) + '" aria-pressed="' + (ballPinned ? 'true' : 'false') + '">' + (ballPinned ? '已加入纸飞机' : '加入纸飞机') + '</button>'
+          + '<button class="ball-pin-btn' + (ballPinned ? ' active' : '') + '" data-id="' + escHtml(s.id) + '" aria-pressed="' + (ballPinned ? 'true' : 'false') + '">' + (ballPinned ? '已加入收藏' : '加入收藏') + '</button>'
           + '<button class="delete-btn" data-id="' + escHtml(s.id) + '">删除</button>'
           + '</div></div>';
         card.querySelector('.edit-btn').onclick = function (e) { e.stopPropagation(); openEditor(s); };
@@ -2418,7 +2418,7 @@
     document.querySelectorAll('.ball-pin-btn[data-id]').forEach(function (button) {
       var id = button.getAttribute('data-id');
       var pinned = ballPinnedIds.has(id);
-      button.textContent = pinned ? '已加入纸飞机' : '加入纸飞机';
+      button.textContent = pinned ? '已加入收藏' : '加入收藏';
       button.classList.toggle('active', pinned);
       button.setAttribute('aria-pressed', pinned ? 'true' : 'false');
     });
@@ -2464,7 +2464,7 @@
       else if (pinned) ballPinnedIds.add(id);
       else ballPinnedIds.delete(id);
       updateBallPinButtons();
-      toast(pinned ? '已加入纸飞机' : '已从纸飞机移除');
+      toast(pinned ? '已加入收藏' : '已从收藏移除');
     } catch (e) {
       updateBallPinButtons();
       toast('保存失败：' + (e.message || '未知错误'), true);
@@ -2574,7 +2574,7 @@
       + '</div>'
       + '<div class="bh-body">'
       + '<div class="bh-item"><span class="bh-ico">' + pic + '</span><div><h3 class="bh-h">拖图入库</h3><p class="bh-p">把图片直接拖到纸飞机上，它会自己识图、打标签、收进图库，不用先打开这个页面。</p></div></div>'
-      + '<div class="bh-item"><span class="bh-ico pink">' + send + '</span><div><h3 class="bh-h">随手发图</h3><p class="bh-p">在图库里点「加入纸飞机」，把常用的图钉上去；聊天时点一下就能发给伙伴。</p></div></div>'
+      + '<div class="bh-item"><span class="bh-ico pink">' + send + '</span><div><h3 class="bh-h">随手发图</h3><p class="bh-p">在图库里点「加入收藏」，把常用的图钉上去；聊天时点一下就能发给伙伴。</p></div></div>'
       + '<div class="bh-item"><span class="bh-ico sand">' + power + '</span><div><h3 class="bh-h">起飞与降落</h3><p class="bh-p">首页开关控制它出现或收起，右键纸飞机也能关。需要本机装好 Python 和 PyQt6。</p></div></div>'
       + '</div>'
       + '<div class="bh-note">打开页面不会再自动起飞，想用的时候点一下开关就好。</div>'
